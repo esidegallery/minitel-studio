@@ -10,7 +10,6 @@ from minitel_studio import cli
 
 # Commands that later phases implement, with the phase that implements them.
 STUBS = {
-    "render": (1, ["page.vdt"]),
     "wav": (2, ["page.vdt", "-o", "out.wav"]),
     "play": (2, ["page.vdt"]),
     "decode": (2, ["in.wav", "--baud", "75"]),
@@ -23,7 +22,7 @@ STUBS = {
     "virtual": (5, []),
     "designer": (6, ["--port", "8371"]),
 }
-IMPLEMENTED = {"devices", "config"}
+IMPLEMENTED = {"devices", "config", "render", "demo"}
 
 
 def subcommands() -> set[str]:
