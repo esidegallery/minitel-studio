@@ -24,3 +24,11 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 
 ## 2026-12-03: Emulator Screen and designer Page share one Cell type
 - **Why:** preview equals `emulate(compile(page))`, which gives one round-trip test that guards the compiler, and lets one JavaScript renderer serve both the designer and the virtual Minitel.
+
+## 2026-12-03: Line endings: LF everywhere, `.vdt`/`.wav`/`.png` binary (`.gitattributes`)
+- **Options:** leave it to each machine's `core.autocrlf`; force LF for text; mark Videotex files binary.
+- **Decision:** `* text=auto eol=lf`, plus `binary` for `.vdt`, `.wav` and `.png`.
+- **Why:** Tim's git has `core.autocrlf=true` and the Mac will not, so without a rule the same file can
+  differ between the two machines and golden-file tests can fail on one of them. More importantly, a
+  `.vdt` is raw Videotex: `0x0D` (CR) and `0x0A` (LF) are real cursor commands in it, and line-ending
+  conversion would silently corrupt pages. Every editor in use handles LF.

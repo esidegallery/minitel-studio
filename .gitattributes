@@ -1,0 +1,8 @@
+# Text files use LF in the repo and in every checkout, on Windows and macOS alike.
+* text=auto eol=lf
+
+# Binary formats. .vdt is a raw Videotex byte stream: CR (0x0D) and LF (0x0A) are
+# real control codes in it, so line-ending conversion would corrupt the page.
+*.vdt binary
+*.wav binary
+*.png binary
