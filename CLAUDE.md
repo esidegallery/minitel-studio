@@ -70,3 +70,30 @@ mts --help
   hardware.
 - When something can only be confirmed on the real Minitel, say so plainly. Add a checklist item
   to `docs/HARDWARE.md` instead of guessing.
+
+## Working agreement (every phase and task)
+Tim's prompts are written by a reviewer (Claude, in a separate chat), and Tim passes your final
+report back to that reviewer, so reports must be complete and reviewable.
+
+- **Branch per task.** Work on a new branch, push it, and open the PR with `gh pr create`, using the
+  final report below as the body.
+- **CI must be green.** Wait with `gh pr checks --watch`. If anything fails, read the log
+  (`gh run view <id> --log-failed`), fix it, push and repeat until every check passes. Never mark a
+  phase done with red CI.
+- **Do not merge until Tim says "merge".** Then run `gh pr merge --merge --delete-branch`,
+  `git checkout main` and `git pull`, and confirm the result.
+- **Unless Tim explicitly asks:** never push directly to `main`, never force-push, never rewrite
+  published history, and never change global git config (`git config --global`, the global
+  credential helper). This PC also has a work GitHub account; this repo's identity, line endings
+  and remote login live in its own `.git/config`.
+- **Protocol facts:** do not change `docs/PROTOCOL.md` facts without citing a source or a hardware
+  result.
+- **Final report format** (also the PR body):
+  1. **Summary:** what was built, in a few lines.
+  2. **Deviations from the prompt** and why (or "none").
+  3. **Decisions** added to DECISIONS.md (titles).
+  4. **Tests:** count passed/skipped locally (OS + Python), plus CI status per job.
+  5. **How Tim can try it:** exact PowerShell commands.
+  6. **Hardware to-do:** anything that can only be checked on the Minitel or audio card.
+  7. **Open questions** for Tim or the reviewer.
+  8. **Links:** PR URL and CI run URL.
