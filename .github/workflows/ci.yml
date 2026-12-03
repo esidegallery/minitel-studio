@@ -1,0 +1,55 @@
+name: CI
+
+# Runs on pull requests and on pushes to main. Not on every branch push: on a private repo
+# macOS minutes cost 10x and Windows 2x, and a PR would otherwise run every job twice.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        python: ["3.12", "3.13"]
+        include:
+          # Tim's own machine runs Python 3.14 on Windows.
+          - os: windows-latest
+            python: "3.14"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      # No PortAudio is installed on purpose: Ubuntu runners lack it, and nothing may need it
+      # at import time. Tests that need real audio are marked `hardware` and skipped here.
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Test
+        run: pytest -q
+
+      - name: CLI smoke test
+        run: |
+          mts --help
+          mts config
+          python -m minitel_studio --version

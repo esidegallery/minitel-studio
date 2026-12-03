@@ -12,12 +12,14 @@ Record what has actually been seen on the device. Tim fills this in, and Claude 
 - [ ] Sound Control Panel → Communications tab → **"Do nothing"** (stops volume ducking).
 - [ ] Input level: Minitel's carrier peaks at about −20 to −6 dBFS, never clipping. Output level: start low and raise it until the Minitel locks.
 - [ ] Note the device name as shown by `mts devices`.
+- [ ] With the card plugged in, check `mts devices` lists it as an input and an output under WASAPI and under MME, and note the indexes and names here: ___
 
 ## macOS audio setup
 - [ ] Python 3.12+ from python.org or Homebrew. The system `python3` is too old.
 - [ ] **System Settings → Privacy & Security → Microphone:** allow Terminal (or iTerm or VS Code, whichever runs `mts`). Without this, input is silently all zeros. Restart the terminal after granting it.
 - [ ] **Audio MIDI Setup** (Applications/Utilities): select the USB card and set its input and output format to **48,000 Hz**. Set the input gain there, or under System Settings → Sound → Input.
 - [ ] Don't pick the MacBook's built-in combo jack. Use the USB card in both directions.
+- [ ] Run `mts devices` with the card plugged in. Does it appear as **one** Core Audio device with both input and output, or as two? Note the name(s) here: ___
 - [ ] The Control Centre "Mic Mode" (Voice Isolation) only affects apps using Apple's voice processing, so it shouldn't touch `mts`. Note it here if it ever seems to.
 
 ## Interface: StarTech ICUSBAUDIOB

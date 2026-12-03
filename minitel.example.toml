@@ -1,0 +1,67 @@
+# Minitel Studio: example local configuration
+#
+# Copy this file to minitel.toml (which git ignores) and edit the copy:
+#   Windows (PowerShell):  Copy-Item minitel.example.toml minitel.toml
+#   macOS (Terminal):      cp minitel.example.toml minitel.toml
+#
+# Only the keys you change need to be in minitel.toml; anything left out uses the default
+# shown here. Unknown keys are reported as errors, to catch typos.
+# Run `mts config` to see the effective values and which file they came from.
+
+[audio]
+# Which devices to use, from the list printed by `mts devices`. Each can be:
+#   - an index, e.g.  device_in = 3   (indexes can change when you plug things in), or
+#   - part of the device name, matched case-insensitively, e.g.  "USB Audio Device".
+# Leave a key out to use the system default device.
+#
+# A USB sound card with separate mic and headphone jacks often appears as TWO devices,
+# one input and one output (on Windows: "Microphone (USB Audio Device)" and
+# "Speakers (USB Audio Device)"). That is normal: set both keys.
+# device_in = "USB Audio Device"
+# device_out = "USB Audio Device"
+
+# "split"  = separate input and output streams. Works whether the card appears as one
+#            device or two. The safe default.
+# "duplex" = one stream on one device. Only if input and output are the same device.
+mode = "split"
+
+# Windows lists each device once per host API (MME, DirectSound, WASAPI, WDM-KS). If a
+# name matches several, choose the host API here, e.g. "WASAPI" or "MME".
+# On macOS there is only "Core Audio", so leave this out.
+# host_api = "WASAPI"
+
+# 48000 Hz. Set the card to the same rate in Windows Sound settings / macOS Audio MIDI Setup.
+sample_rate = 48000
+
+# Frames per audio callback (480 = 10 ms at 48 kHz). 0 lets PortAudio choose.
+blocksize = 480
+
+# Peak level of the signal we send to the Minitel, in dBFS (0 = full scale).
+# Start low and raise it until the Minitel connects (see docs/HARDWARE.md).
+output_level_dbfs = -12.0
+
+# Extra software gain on the input, in dB, before demodulating.
+input_gain_db = 0.0
+
+[modem]
+# The answer sequence the Minitel waits for after Connexion/Fin:
+# 2100 Hz tone, then silence, then a steady 1300 Hz carrier (docs/PROTOCOL.md §4).
+# These timings are provisional until measured from known-good recordings (Phase 2).
+answer_tone_s = 3.0
+answer_silence_s = 0.075
+
+# Steady 1300 Hz carrier sent before the first byte of data.
+lead_in_s = 1.0
+
+# While waiting for the Minitel to answer, the 1300 Hz carrier plays for this long before
+# the whole sequence (2100 Hz, silence, 1300 Hz) is repeated.
+repeat_interval_s = 10.0
+
+# How long the Minitel's own carrier may vanish before we treat it as a hang-up.
+carrier_loss_timeout_s = 0.3
+
+[paths]
+# Folders for pages (.mtp.json) and services (.py). Relative paths are relative to the
+# folder this file is in.
+pages = "pages"
+services = "services"

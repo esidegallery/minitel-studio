@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+
+# Local configuration (copy minitel.example.toml to minitel.toml)
+minitel.toml
+
+# Private recordings: keep the folder, ignore its contents
+tests/fixtures/private/*
+!tests/fixtures/private/.gitkeep
+
+# Generated output (WAVs, PNGs, VDTs made by mts)
+out/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -24,3 +24,89 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 
 ## 2026-12-03: Emulator Screen and designer Page share one Cell type
 - **Why:** preview equals `emulate(compile(page))`, which gives one round-trip test that guards the compiler, and lets one JavaScript renderer serve both the designer and the virtual Minitel.
+
+## 2026-12-03: Line endings: LF everywhere, `.vdt`/`.wav`/`.png` binary (`.gitattributes`)
+- **Options:** leave it to each machine's `core.autocrlf`; force LF for text; mark Videotex files binary.
+- **Decision:** `* text=auto eol=lf`, plus `binary` for `.vdt`, `.wav` and `.png`.
+- **Why:** Tim's git has `core.autocrlf=true` and the Mac will not, so without a rule the same file can
+  differ between the two machines and golden-file tests can fail on one of them. More importantly, a
+  `.vdt` is raw Videotex: `0x0D` (CR) and `0x0A` (LF) are real cursor commands in it, and line-ending
+  conversion would silently corrupt pages. Every editor in use handles LF.
+
+## 2026-12-03: Build backend: hatchling
+- **Options:** setuptools; hatchling.
+- **Decision:** hatchling, with a src layout (`src/minitel_studio`).
+- **Why:** with hatchling, one line (`packages = ["src/minitel_studio"]`) ships the whole package
+  folder, including the non-Python files in `assets/` and `designer/static/`. Setuptools needs
+  separate `package-data` / `MANIFEST.in` rules for those, and forgetting one gives a wheel that
+  works in development but is missing the font or the UI once installed. Hatchling is a small,
+  well-maintained, standards-based (PEP 517/621) backend, and it is only needed at build time,
+  so it adds no runtime dependency. The src layout means tests run against the installed
+  package, not against whatever happens to be in the current folder.
+
+## 2026-12-03: Config file: lookup, strictness and defaults
+- **Lookup:** `mts --config PATH`, otherwise `minitel.toml` in the current folder, otherwise built-in
+  defaults. **Options considered:** also searching parent folders or a per-user config folder.
+  **Why not:** one predictable place is easier to reason about, and `--config` covers everything else.
+  `mts config` prints the effective values, marking each as "from file" or "default".
+- **Strict keys:** an unknown section or key is an error, not a warning. A misspelt `devce_in` would
+  otherwise silently fall back to the default device, which is a confusing failure on real hardware.
+- **Relative paths** in `[paths]` resolve against the config file's folder, so `mts` behaves the same
+  whichever folder it is started from.
+- **Sections:** `[audio]`, `[modem]` (answer sequence and carrier-loss timings) and `[paths]`. Tone
+  frequencies and baud rates are protocol facts, so they belong in `videotex/codes.py`-style
+  constants, not in user config.
+- **Defaults:** `mode = "split"` (see the split-mode entry above); `sample_rate = 48000`;
+  `blocksize = 480` (10 ms at 48 kHz, the block size ARCHITECTURE.md §2 assumes);
+  `output_level_dbfs = -12` (HARDWARE.md says to start low and raise it, so the default leaves
+  headroom); `input_gain_db = 0`. Modem timings: 2100 Hz for 3.0 s, 75 ms silence, 1.0 s of 1300 Hz
+  lead-in before data, repeat the answer sequence every 10 s while ringing, 0.3 s carrier-loss
+  timeout. All modem timings are provisional (PROTOCOL.md §4 [D]) until Phase 2 measures them.
+- **Device names (rule for Phase 3 to implement):** `device_in`/`device_out` may be an index or a
+  case-insensitive name substring. A name is matched only among devices that have inputs (for
+  `device_in`) or outputs (for `device_out`), narrowed by `host_api` if set. If it still matches more
+  than one device, that is an error listing the candidates, never a silent first pick. This lets
+  `"USB Audio Device"` serve for both keys although Windows names the two halves of the card
+  differently.
+- **Guard against drift:** a test loads `minitel.example.toml` and checks it equals the defaults.
+
+## 2026-12-03: CLI shape: stubs fail loudly; one lazy `sounddevice` loader
+- **Stubs** print "not implemented yet (phase N)" to stderr and exit with status 1, so a script
+  cannot mistake an unbuilt command for success. Each stub already declares the arguments from
+  ARCHITECTURE.md §6, so `mts COMMAND --help` documents the plan; later phases may change them.
+  `mts` with no command prints help and exits with status 2 (a usage error).
+- **`mts render` is listed as Phase 1**, not 4: the Phase 1 prompt renders `.vdt` files, and Phase 4
+  adds `.mtp.json` input.
+- **`mts serve --transport`** accepts `audio|ws|tcp|loopback`: ARCHITECTURE.md §6 names `tcp`, the
+  Phase 5 prompt names `loopback`, and both transports are planned.
+- **Lazy audio:** `transport/devices.py` owns `load_sounddevice()`, the only place that imports
+  `sounddevice`. It turns a missing package or missing PortAudio into a short message with the fix
+  for that OS. Phase 3's `AudioTransport` should reuse it. A test imports every module in a fresh
+  interpreter and fails if `sounddevice` got loaded.
+- **`mts devices` output:** grouped by host API on every OS. On Windows, WASAPI and MME come first,
+  since those are the ones we expect to use. System-wide defaults are marked on the device, and
+  each host API's own defaults are listed under it. Names are cleaned of control characters: real
+  Windows WDM-KS drivers put CR/LF in names (seen on Tim's PC). The notes explain the
+  "one card, two devices" case and, on Windows, MME's 31-character name limit.
+- **Console safety:** `main()` sets `errors="replace"` on stdout and stderr. Device names can hold
+  characters that a redirected Windows console (cp1252) cannot encode, and a listing command
+  should never crash on that.
+
+## 2026-12-03: CI matrix and triggers
+- **Matrix:** Windows, macOS and Ubuntu × Python 3.12 and 3.13, plus Windows × 3.14, because Tim's
+  PC has 3.14 (and only 3.14) installed. A full 3.14 row would add two more jobs, one on a 10×-cost
+  macOS runner, for little extra coverage.
+- **Triggers:** pull requests, pushes to `main`, and manual runs. Not every branch push: the repo is
+  private, where macOS minutes count 10× and Windows 2× against the free allowance, and a PR branch
+  would otherwise run every job twice.
+- **No PortAudio in CI:** Ubuntu runners don't have it, which is exactly what proves imports stay
+  lazy. Windows and macOS runners do load sounddevice's bundled PortAudio, so `mts devices` gets a
+  real (if device-less) run there through the test suite.
+
+## 2026-12-03: Licence: MIT
+- **Options:** MIT; Apache-2.0; GPL-3.0-or-later; AGPL-3.0-or-later.
+- **Decision:** MIT (Tim's choice). Copyright is held by "Minitel Studio contributors", which covers
+  Tim and the collaborator without listing names in the file.
+- **Why:** it is the simplest licence and lets anyone reuse the code, as ARCHITECTURE.md suggested.
+  The cost: AGPL code (pynitel) can never be copied in, since that would force the whole project
+  under the AGPL. It stays a behavioural reference only, which CLAUDE.md already requires.

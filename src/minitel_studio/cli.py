@@ -1,0 +1,168 @@
+"""The ``mts`` command line (ARCHITECTURE.md §6).
+
+Each subcommand is registered here with its arguments. Commands that later phases will build
+are stubs: they print "not implemented yet (phase N)" and exit with status 1, so a script
+cannot mistake them for success.
+
+Heavy or hardware-dependent modules (sounddevice, numpy, aiohttp) are imported inside the
+command functions, never at the top of this file, so ``mts --help`` is fast and works
+without audio hardware.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+from minitel_studio import __version__
+
+EXIT_OK = 0
+EXIT_FAILURE = 1
+EXIT_USAGE = 2
+
+Handler = Callable[[argparse.Namespace], int]
+
+
+# --- implemented commands -------------------------------------------------------------------
+
+
+def cmd_devices(args: argparse.Namespace) -> int:
+    from minitel_studio.transport.devices import (
+        AudioUnavailable,
+        format_devices,
+        load_sounddevice,
+        query_devices,
+    )
+
+    try:
+        snapshot = query_devices(load_sounddevice())
+    except AudioUnavailable as e:
+        print(f"mts devices: {e}", file=sys.stderr)
+        return EXIT_FAILURE
+    print(format_devices(snapshot), end="")
+    return EXIT_OK
+
+
+def cmd_config(args: argparse.Namespace) -> int:
+    from minitel_studio.config import ConfigError, format_config, load_config
+
+    try:
+        config = load_config(args.config)
+    except ConfigError as e:
+        print(f"mts config: {e}", file=sys.stderr)
+        return EXIT_FAILURE
+    print(format_config(config), end="")
+    return EXIT_OK
+
+
+# --- stubs ----------------------------------------------------------------------------------
+
+
+def _stub(name: str, phase: int) -> Handler:
+    def handler(args: argparse.Namespace) -> int:
+        print(f"mts {name}: not implemented yet (phase {phase})", file=sys.stderr)
+        return EXIT_FAILURE
+
+    handler.phase = phase  # type: ignore[attr-defined]  # read by the tests
+    return handler
+
+
+# --- parser ---------------------------------------------------------------------------------
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="mts",
+        description="Minitel Studio: page designer and programmable server for a real Minitel 1.",
+        epilog="Docs: README.md and docs/ in the repository. Run 'mts COMMAND --help' for details.",
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument(
+        "--config",
+        type=Path,
+        metavar="PATH",
+        help="config file to use (default: ./minitel.toml if it exists, else built-in defaults)",
+    )
+    sub = parser.add_subparsers(dest="command", metavar="COMMAND")
+
+    def add(name: str, handler: Handler, help: str) -> argparse.ArgumentParser:
+        p = sub.add_parser(name, help=help, description=help)
+        p.set_defaults(handler=handler)
+        return p
+
+    # Phase 0
+    add("devices", cmd_devices, "list audio devices and host APIs")
+    add("config", cmd_config, "show the effective configuration and where it was loaded from")
+
+    # Phase 2: modem and WAV
+    p = add("wav", _stub("wav", 2), "page (.mtp.json or .vdt) to WAV, with the answer preamble")
+    p.add_argument("page", type=Path, help="page file (.mtp.json or .vdt)")
+    p.add_argument("-o", "--output", type=Path, metavar="WAV", help="output WAV file")
+    p = add("play", _stub("play", 2), "play a page live through the configured output device")
+    p.add_argument("page", type=Path, help="page file (.mtp.json or .vdt)")
+    p = add("decode", _stub("decode", 2), "demodulate a recording; dump bytes and parsed events")
+    p.add_argument("wav", type=Path, help="input WAV recording")
+    p.add_argument("--baud", type=int, choices=(1200, 75), help="channel to decode")
+    p = add("analyse", _stub("analyse", 2), "summarise tones, durations and levels in a recording")
+    p.add_argument("wav", type=Path, help="input WAV recording")
+
+    # Phase 3: live audio link
+    add("term", _stub("term", 3), "interactive raw terminal to the Minitel over audio")
+    add("probe", _stub("probe", 3), "answer, send capability test pages, ask ENQROM, log results")
+
+    # Phase 1 (.vdt) and Phase 4 (.mtp.json): render
+    p = add("render", _stub("render", 1), "screenshot a page through the emulator (PNG)")
+    p.add_argument("page", type=Path, help="page file (.vdt, or .mtp.json from phase 4)")
+    p.add_argument("-o", "--output", type=Path, metavar="PNG", help="output PNG file")
+
+    # Phase 4: page model and compiler
+    p = add("compile", _stub("compile", 4), "compile a page to .vdt, with size and warnings")
+    p.add_argument("page", type=Path, help="page file (.mtp.json)")
+    p.add_argument("-o", "--output", type=Path, metavar="VDT", help="output .vdt file")
+    p = add("import-vdt", _stub("import-vdt", 4), "convert a .vdt into an editable .mtp.json page")
+    p.add_argument("vdt", type=Path, help="input .vdt file")
+    p.add_argument("-o", "--output", type=Path, metavar="MTP", help="output .mtp.json file")
+
+    # Phase 5: server framework
+    p = add("serve", _stub("serve", 5), "run a service")
+    p.add_argument("service", type=Path, help="service script (.py)")
+    p.add_argument(
+        "--transport",
+        choices=("audio", "ws", "tcp", "loopback"),
+        default="audio",
+        help="how to reach the Minitel (default: audio)",
+    )
+    p = add("virtual", _stub("virtual", 5), "open the virtual Minitel in the browser")
+    p.add_argument("service", type=Path, nargs="?", help="service script (.py) to run")
+
+    # Phase 6: designer
+    p = add("designer", _stub("designer", 6), "open the page designer in the browser")
+    p.add_argument("--pages", type=Path, metavar="DIR", help="pages folder (default: from config)")
+    p.add_argument("--port", type=int, default=8370, help="HTTP port (default: 8370)")
+
+    return parser
+
+
+def _safe_console() -> None:
+    """Never crash on printing: device names and paths can hold characters the console's
+    encoding lacks (e.g. a cp1252 pipe on Windows). Replace them instead."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(errors="replace")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    _safe_console()
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return EXIT_USAGE
+    return args.handler(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
