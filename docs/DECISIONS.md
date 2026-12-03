@@ -62,6 +62,12 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   headroom); `input_gain_db = 0`. Modem timings: 2100 Hz for 3.0 s, 75 ms silence, 1.0 s of 1300 Hz
   lead-in before data, repeat the answer sequence every 10 s while ringing, 0.3 s carrier-loss
   timeout. All modem timings are provisional (PROTOCOL.md §4 [D]) until Phase 2 measures them.
+- **Device names (rule for Phase 3 to implement):** `device_in`/`device_out` may be an index or a
+  case-insensitive name substring. A name is matched only among devices that have inputs (for
+  `device_in`) or outputs (for `device_out`), narrowed by `host_api` if set. If it still matches more
+  than one device, that is an error listing the candidates, never a silent first pick. This lets
+  `"USB Audio Device"` serve for both keys although Windows names the two halves of the card
+  differently.
 - **Guard against drift:** a test loads `minitel.example.toml` and checks it equals the defaults.
 
 ## 2026-12-03: CLI shape: stubs fail loudly; one lazy `sounddevice` loader

@@ -6,6 +6,7 @@ build-backend = "hatchling.build"
 name = "minitel-studio"
 version = "0.1.0.dev0"
 description = "Page designer and programmable server for a real Minitel 1, over a software V.23 modem."
+readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=1.26",
