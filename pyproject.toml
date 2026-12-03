@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "minitel-studio"
+version = "0.1.0.dev0"
+description = "Page designer and programmable server for a real Minitel 1, over a software V.23 modem."
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+    "sounddevice>=0.5",
+    "aiohttp>=3.9",
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Communications",
+    "Topic :: Multimedia :: Sound/Audio",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+mts = "minitel_studio.cli:main"
+
+[project.urls]
+Repository = "https://github.com/esidegallery/minitel-studio"
+
+# src layout. Everything inside the package folder ships in the wheel, including
+# non-Python files such as assets/ and designer/static/.
+[tool.hatch.build.targets.wheel]
+packages = ["src/minitel_studio"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/", "tests/", "docs/", "minitel.example.toml", "README.md", "LICENSE"]
+exclude = ["tests/fixtures/private/"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = [
+    "hardware: needs real audio hardware (and possibly the Minitel); skipped unless run with -m hardware",
+]

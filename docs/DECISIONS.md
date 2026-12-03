@@ -32,3 +32,14 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   differ between the two machines and golden-file tests can fail on one of them. More importantly, a
   `.vdt` is raw Videotex: `0x0D` (CR) and `0x0A` (LF) are real cursor commands in it, and line-ending
   conversion would silently corrupt pages. Every editor in use handles LF.
+
+## 2026-12-03: Build backend: hatchling
+- **Options:** setuptools; hatchling.
+- **Decision:** hatchling, with a src layout (`src/minitel_studio`).
+- **Why:** with hatchling, one line (`packages = ["src/minitel_studio"]`) ships the whole package
+  folder, including the non-Python files in `assets/` and `designer/static/`. Setuptools needs
+  separate `package-data` / `MANIFEST.in` rules for those, and forgetting one gives a wheel that
+  works in development but is missing the font or the UI once installed. Hatchling is a small,
+  well-maintained, standards-based (PEP 517/621) backend, and it is only needed at build time,
+  so it adds no runtime dependency. The src layout means tests run against the installed
+  package, not against whatever happens to be in the current folder.
