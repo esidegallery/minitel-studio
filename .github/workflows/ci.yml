@@ -22,8 +22,11 @@ concurrency:
 
 jobs:
   test:
-    # Short, readable names in the Actions UI and in `gh pr checks`, e.g. "windows / py3.13".
-    name: ${{ matrix.os }} / py${{ matrix.python }}
+    # A plain name: GitHub appends the matrix values, giving "test (windows, 3.13)" in the
+    # Actions UI and in `gh pr checks`. A name built from ${{ matrix.* }} would show up
+    # unexpanded on the skipped same-repo pull_request job (its `if` is evaluated before the
+    # matrix expands), so it reads just "test" there.
+    name: test
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name != github.repository

@@ -114,8 +114,10 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 ## 2026-12-03: CI on every push, full matrix (replaces "CI matrix and triggers")
 - **Context:** the repo is now public, so Actions minutes are free and cost no longer limits CI.
 - **Decision:** Windows, macOS and Ubuntu × Python 3.12, 3.13 and 3.14 (9 jobs), on pushes to any
-  branch, on pull requests, and on manual runs. Jobs are named like `windows / py3.13` so the
-  Actions UI and `gh pr checks` stay readable.
+  branch, on pull requests, and on manual runs. The job is simply named `test`, and GitHub appends
+  the matrix values, e.g. `test (windows, 3.13)`, which keeps `gh pr checks` readable. A custom name
+  built from `${{ matrix.* }}` was tried first. It showed up unexpanded on the skipped
+  `pull_request` job, because a job-level `if` is evaluated before the matrix expands.
 - **No double runs:** a PR from a branch in this repo already gets the push run's checks, so the
   `pull_request` trigger skips its jobs unless the PR comes from a fork. **Option rejected:** letting
   both run, which tests every commit twice and lists 18 checks on each PR.
