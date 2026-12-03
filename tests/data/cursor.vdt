@@ -1,0 +1,5 @@
+ACCURSOR AND CONTROL CODES (*: wrap)CABS: expect AXC -> ABXCDAHT: expect A B -> A	BEALF and VT: 1,2,3 down, 4 up:E_1
+2
+34HAXX: CR came back and wrote crcrIAREP: 40 dashes on row 10:JA-gKACAN clears to the end: keep|DELETED DELETEDLADEL in G0, expect A C: ABCMAUS 31 34 (digit form) goes to row 14:14row 14, column 1OAText wraps at column 40:OaabcdefghijRARow 0, then LF returned here:@AROW 0: status row, does not wrap:0123456XYZ
+ okTASUB shows the error symbol: UASkipped, ESC 30/PRO1/CSI/SEP: |09{[2JA|VAESC cut short by LF:
+lands on row 23XABtests/data/cursor.vdt; Z -> * wrapXhZ*

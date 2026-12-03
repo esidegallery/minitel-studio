@@ -1,0 +1,2 @@
+AADELIMITERS (serial attributes)CAC1. bg then space: blue from the spaceDBabT cd efFAC2. bg, no space: cd stays blackGBTcd efIAC3. bg in G1: the mosaic is blue at onceJBT##XY blue tooLAC4. no recolouring to the right:MBabcdefT MJ<- only 1 blue cellOAC5. a zone ends at the end of its row:PbT wrap-aroundSAC6. lining and conceal need a space too:TBZnoline linedY plainUBXshown hidden_ shownVBT zone
+black blue-again[D]XABtests/data/delimiters.vdt
