@@ -43,3 +43,23 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   well-maintained, standards-based (PEP 517/621) backend, and it is only needed at build time,
   so it adds no runtime dependency. The src layout means tests run against the installed
   package, not against whatever happens to be in the current folder.
+
+## 2026-12-03: Config file: lookup, strictness and defaults
+- **Lookup:** `mts --config PATH`, otherwise `minitel.toml` in the current folder, otherwise built-in
+  defaults. **Options considered:** also searching parent folders or a per-user config folder.
+  **Why not:** one predictable place is easier to reason about, and `--config` covers everything else.
+  `mts config` prints the effective values, marking each as "from file" or "default".
+- **Strict keys:** an unknown section or key is an error, not a warning. A misspelt `devce_in` would
+  otherwise silently fall back to the default device, which is a confusing failure on real hardware.
+- **Relative paths** in `[paths]` resolve against the config file's folder, so `mts` behaves the same
+  whichever folder it is started from.
+- **Sections:** `[audio]`, `[modem]` (answer sequence and carrier-loss timings) and `[paths]`. Tone
+  frequencies and baud rates are protocol facts, so they belong in `videotex/codes.py`-style
+  constants, not in user config.
+- **Defaults:** `mode = "split"` (see the split-mode entry above); `sample_rate = 48000`;
+  `blocksize = 480` (10 ms at 48 kHz, the block size ARCHITECTURE.md §2 assumes);
+  `output_level_dbfs = -12` (HARDWARE.md says to start low and raise it, so the default leaves
+  headroom); `input_gain_db = 0`. Modem timings: 2100 Hz for 3.0 s, 75 ms silence, 1.0 s of 1300 Hz
+  lead-in before data, repeat the answer sequence every 10 s while ringing, 0.3 s carrier-loss
+  timeout. All modem timings are provisional (PROTOCOL.md §4 [D]) until Phase 2 measures them.
+- **Guard against drift:** a test loads `minitel.example.toml` and checks it equals the defaults.
