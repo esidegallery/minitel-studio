@@ -210,7 +210,8 @@ def build() -> dict:
 
 def main() -> None:
     font = build()
-    OUT.write_text(json.dumps(font, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    text = json.dumps(font, ensure_ascii=False, indent=1) + "\n"
+    OUT.write_text(text, encoding="utf-8", newline="\n")  # LF on every OS (.gitattributes)
     print(f"wrote {OUT} ({len(font['glyphs'])} glyphs)")
 
 
