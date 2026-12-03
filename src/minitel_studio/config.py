@@ -14,8 +14,6 @@ when no file is used).
 ``minitel.example.toml`` in the repo root documents every key; keep it in step with this file.
 """
 
-from __future__ import annotations
-
 import json
 import math
 import tomllib

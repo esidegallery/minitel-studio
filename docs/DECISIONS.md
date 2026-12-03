@@ -110,3 +110,121 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 - **Why:** it is the simplest licence and lets anyone reuse the code, as ARCHITECTURE.md suggested.
   The cost: AGPL code (pynitel) can never be copied in, since that would force the whole project
   under the AGPL. It stays a behavioural reference only, which CLAUDE.md already requires.
+
+## 2026-12-03: CI on every push, full matrix (replaces "CI matrix and triggers")
+- **Context:** the repo is now public, so Actions minutes are free and cost no longer limits CI.
+- **Decision:** Windows, macOS and Ubuntu × Python 3.12, 3.13 and 3.14 (9 jobs), on pushes to any
+  branch, on pull requests, and on manual runs. The job is simply named `test`, and GitHub appends
+  the matrix values, e.g. `test (windows, 3.13)`, which keeps `gh pr checks` readable. A custom name
+  built from `${{ matrix.* }}` was tried first. It showed up unexpanded on the skipped
+  `pull_request` job, because a job-level `if` is evaluated before the matrix expands.
+- **No double runs:** a PR from a branch in this repo already gets the push run's checks, so the
+  `pull_request` trigger skips its jobs unless the PR comes from a fork. **Option rejected:** letting
+  both run, which tests every commit twice and lists 18 checks on each PR.
+- **Concurrency:** a newer push to the same branch still cancels the older run, so that results are
+  quick, not to save money.
+
+## 2026-12-03: Line endings and identity are pinned in repo-local git config
+- **Decision:** `.git/config` sets `core.autocrlf=false`, `core.eol=lf`, `user.name` and `user.email`.
+  The remote URL carries the personal login (`https://esidegallery@github.com/...`), so Git Credential
+  Manager picks the personal account's sign-in for this repo. A committed `.editorconfig` makes editors
+  write LF, UTF-8 and a final newline (4-space indent for Python; 2-space for JS, HTML, CSS, JSON,
+  YAML and TOML). Markdown keeps trailing whitespace, since two trailing spaces are a line break.
+- **Why repo-local:** this PC also has a work GitHub account and work repos, whose global settings
+  (`core.autocrlf=true`, the work identity) must stay untouched. `.gitattributes` already normalises
+  the repo; `autocrlf=false` stops git converting LF to CRLF in Tim's working tree, so files on
+  disk match the repo byte for byte.
+- **Not rewritten:** commits made before this change keep their old author identity, because
+  rewriting published history is not worth it.
+
+## 2026-12-03: Minimum Python raised to 3.14
+- **Options:** keep supporting 3.12+ and test all three versions on every OS (9 CI jobs); support
+  3.12+ but test only one version (CI would not test what we claim); require 3.14.
+- **Decision:** `requires-python = ">=3.14"`. CI tests exactly 3.14, so every supported version is tested.
+- **Why:** Tim's PC has 3.14, and the Mac can install it from python.org or Homebrew. With one version,
+  CI can be one job per OS (see the CI entry below). The `from __future__ import annotations`
+  lines are gone, since 3.14 evaluates annotations lazily by default (PEP 649).
+- **Dependency floors** were raised to the first releases with Python 3.14 wheels: numpy 2.3.2 and
+  aiohttp 3.13 (checked on PyPI). pytest is now 8.4, the first release that supports 3.14.
+  sounddevice is pure Python and stays at 0.5.
+- **Docs:** CLAUDE.md, README, ARCHITECTURE.md, HARDWARE.md and START-HERE.md now say 3.14
+  (`py -3.14` on Windows, `python3.14` on macOS). Older DECISIONS entries stay as history.
+
+## 2026-12-03: CI: one job per OS on Python 3.14, split by event, uv for installs (replaces the two CI entries above)
+- **Jobs:** one per OS, Python 3.14 only (the only supported version).
+  - Pushes to any branch, `main` included: Windows and Ubuntu.
+  - Same-repo pull requests: macOS.
+  - Fork PRs and manual runs: all three, since forks trigger no push run in this repo.
+
+  Each PR commit is therefore tested exactly once per OS, and `gh pr checks` shows three rows. The OS
+  list comes from one `fromJSON(...)` expression, so no skipped placeholder jobs appear.
+- **Why macOS on the PR event:** macOS runners are the slow, scarce resource. Pushes to branches
+  without a PR, and pushes to `main` after a merge, still get Windows and Ubuntu.
+- **Docs-only changes skip CI** (`paths-ignore`: `docs/**`, `prompts/**`, `**/*.md`, `LICENSE`, on
+  both triggers, shared through a YAML anchor). The catch: if the last push to a PR is docs-only,
+  its push run (Windows, Ubuntu) is skipped. The PR run (macOS) still happens, because `pull_request`
+  filters look at the whole PR diff. So the PR shows only the macOS check for its newest commit.
+- `timeout-minutes: 10`; no pip self-upgrade; concurrency cancel kept.
+- **uv instead of pip for installing, CI only** (`astral-sh/setup-uv`, pinned to the v10.4.2 commit
+  because that repo publishes no moving major tag). Measured on real runs, in seconds, for setup
+  (setup-python's pip-cache restore, or setup-uv) plus the Install step:
+
+  | OS | pip + pip cache | uv + uv cache | uv, no cache |
+  |---|---|---|---|
+  | Ubuntu | 11, 10 | 4, 5, 6 | 2, 4 |
+  | Windows | 32, 16 | 9, 16, 9 | 9, 11 |
+  | macOS | 12, 11 | 4 | see the PR report |
+
+  Whole-job times went from 16–17 s to 10–12 s on Ubuntu, and from 27–53 s to 25–28 s on Windows.
+  The Windows Test step alone varies 1–13 s between identical runs, which is runner noise, so
+  single runs are not reliable.
+- **No download cache, a deviation from "keep the pip cache":** with uv, the cache never paid
+  off. Restoring it from GitHub's cache was as slow as uv downloading the ~30 MB of wheels from
+  PyPI (on Windows, restore alone took up to 9 s), and saving it adds a post-job step. Without a
+  cache, the workflow is also simpler.
+- **macOS queueing** is the largest and least predictable part of a run. The same tiny macOS job
+  queued for 4–7 s on some runs and for 10 minutes on others today. Nothing in the workflow
+  controls this.
+
+## 2026-12-03: CI: Windows on every push, macOS by hand (replaces the CI entries above)
+- **Decision:** every push to any branch (`main` included) runs one job, Windows with Python 3.14,
+  installing with uv. There is no `pull_request` trigger and no Ubuntu job. macOS runs only on a manual
+  `workflow_dispatch` with the boolean input `macos=true`, which tests Windows and macOS together.
+  `paths-ignore` (docs-only), the concurrency cancel and `timeout-minutes: 10` stay.
+  `actions/checkout` and `actions/setup-python` are upgraded to v7; the only breaking change in v7 is
+  setup-python dropping its `pip-install` input, which we don't use.
+- **Options considered:** a separate `macos.yml`, or an input on the main workflow. **Chose the
+  input:** one file to maintain, and the steps cannot drift apart between the two OSes.
+- **Why:** measured earlier today, macOS runners queued for about 10 minutes on most runs, which
+  made each PR wait 10 minutes for a 12-second job. Windows is Tim's platform and covers the real
+  development loop. macOS matters most when a version is handed to the Mac user, so it is checked
+  deliberately at those points (CLAUDE.md, "Running a macOS check"). Ubuntu is not a target
+  platform. The property it guarded, that nothing imports `sounddevice` at import time, is still
+  enforced on Windows by a test that checks a fresh interpreter.
+- **Trade-offs accepted:** macOS-only breakage is found at the next manual check, not on every push.
+  PRs from forks get no CI run, since there is no `pull_request` trigger (fine while the only
+  contributors push to this repo). A docs-only push gets no run, so a PR whose newest commit is
+  docs-only shows the checks of its last code commit.
+
+## 2026-12-03: The macOS user only runs the app; plan for a no-terminal launcher
+- **Requirement:** the macOS user (M1) is not a developer. Everything M1 uses must eventually start
+  from a double-click, with no terminal typing, compiler, Xcode or Homebrew.
+- **Intended approach (Phase 8):** a `.command` launcher that installs uv if missing (a single
+  binary, installed per user without admin rights), runs `uv python install 3.14` (a prebuilt,
+  standalone Python), installs the project and its dependencies, then starts the app and opens the
+  browser.
+- **Options considered:** PyInstaller or py2app bundles (signing, notarisation and Apple Silicon/Intel
+  builds to maintain); a python.org installer plus instructions (still needs a terminal); Homebrew
+  (developer tooling). uv keeps "one Python, one install" and needs nothing preinstalled.
+- **Constraints this puts on every phase:**
+  - every dependency must ship binary wheels for macOS arm64 and x86_64. numpy, sounddevice (which
+    bundles PortAudio) and aiohttp all do;
+  - nothing may need `git`: on macOS, `git` triggers the Xcode command-line tools install. Updates
+    will come as a download or through the launcher;
+  - nothing M1 must set may be file-only in the long run. The audio device picker and levels should
+    become settable in the app (the designer UI is the natural place);
+  - the app opens its own browser tab.
+- **Open for Phase 8:** a `.command` file downloaded from the internet is quarantined by
+  Gatekeeper, so the first launch needs right-click → Open (or a signed/notarised wrapper). The
+  launcher opens a Terminal window, though M1 does not type in it. macOS asks for microphone
+  permission for Terminal on the first live session.

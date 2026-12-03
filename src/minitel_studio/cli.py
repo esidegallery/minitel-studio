@@ -9,8 +9,6 @@ command functions, never at the top of this file, so ``mts --help`` is fast and 
 without audio hardware.
 """
 
-from __future__ import annotations
-
 import argparse
 import sys
 from collections.abc import Callable, Sequence

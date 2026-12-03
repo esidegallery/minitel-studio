@@ -17,16 +17,15 @@ registered but print "not implemented yet (phase N)" until their phase lands.
 
 ## Windows 11 setup
 
-1. **Install Python 3.12 or newer**, either from [python.org](https://www.python.org/downloads/)
+1. **Install Python 3.14 or newer**, either from [python.org](https://www.python.org/downloads/)
    or with winget:
    ```powershell
-   winget install Python.Python.3.13
+   winget install Python.Python.3.14
    ```
    Both install the `py` launcher. `py -0` lists the versions you have.
-2. **Create a virtual environment** in the repository folder. Use whichever 3.12+ version you
-   have, e.g. `py -3.13` or `py -3.14`:
+2. **Create a virtual environment** in the repository folder:
    ```powershell
-   py -3.12 -m venv .venv
+   py -3.14 -m venv .venv
    ```
 3. **Activate it** (do this in every new PowerShell window):
    ```powershell
@@ -54,19 +53,21 @@ Communications tab to "Do nothing".
 
 ## macOS setup
 
-1. **Install Python 3.12 or newer** from [python.org](https://www.python.org/downloads/) (the
+These steps are for developing on a Mac. For people who only use the app, a double-click
+launcher that needs no terminal is planned (Phase 8).
+
+1. **Install Python 3.14 or newer** from [python.org](https://www.python.org/downloads/) (the
    installer works on Intel and Apple Silicon) or with Homebrew:
    ```bash
-   brew install python@3.13
+   brew install python@3.14
    ```
    Don't use the system `python3` that comes with macOS: it is too old.
 2. **Create and activate a virtual environment** in the repository folder:
    ```bash
-   python3.13 -m venv .venv
+   python3.14 -m venv .venv
    source .venv/bin/activate
    ```
-   (Use `python3.12` or whichever 3.12+ version you installed. Activate again in every new
-   Terminal window.)
+   (Activate again in every new Terminal window.)
 3. **Install Minitel Studio:**
    ```bash
    pip install -e ".[dev]"
@@ -133,7 +134,8 @@ pytest -q               # everything that runs without hardware (this is what CI
 pytest -m hardware      # tests that need the real audio interface
 ```
 
-CI runs the tests on Windows, macOS and Linux.
+CI runs the tests on Windows (Python 3.14) for every push. macOS is tested on request with a
+manual run: `gh workflow run ci.yml --ref <branch> -f macos=true`.
 
 ## Licence
 

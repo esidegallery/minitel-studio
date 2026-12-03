@@ -15,7 +15,7 @@ Record what has actually been seen on the device. Tim fills this in, and Claude 
 - [ ] With the card plugged in, check `mts devices` lists it as an input and an output under WASAPI and under MME, and note the indexes and names here: ___
 
 ## macOS audio setup
-- [ ] Python 3.12+ from python.org or Homebrew. The system `python3` is too old.
+- [ ] Python 3.14 from python.org or `brew install python@3.14`. The system `python3` is too old.
 - [ ] **System Settings → Privacy & Security → Microphone:** allow Terminal (or iTerm or VS Code, whichever runs `mts`). Without this, input is silently all zeros. Restart the terminal after granting it.
 - [ ] **Audio MIDI Setup** (Applications/Utilities): select the USB card and set its input and output format to **48,000 Hz**. Set the input gain there, or under System Settings → Sound → Input.
 - [ ] Don't pick the MacBook's built-in combo jack. Use the USB card in both directions.
