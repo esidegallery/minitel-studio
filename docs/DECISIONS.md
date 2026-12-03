@@ -149,3 +149,39 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   sounddevice is pure Python and stays at 0.5.
 - **Docs:** CLAUDE.md, README, ARCHITECTURE.md, HARDWARE.md and START-HERE.md now say 3.14
   (`py -3.14` on Windows, `python3.14` on macOS). Older DECISIONS entries stay as history.
+
+## 2026-12-03: CI: one job per OS on Python 3.14, split by event, uv for installs (replaces the two CI entries above)
+- **Jobs:** one per OS, Python 3.14 only (the only supported version).
+  - Pushes to any branch, `main` included: Windows and Ubuntu.
+  - Same-repo pull requests: macOS.
+  - Fork PRs and manual runs: all three, since forks trigger no push run in this repo.
+
+  Each PR commit is therefore tested exactly once per OS, and `gh pr checks` shows three rows. The OS
+  list comes from one `fromJSON(...)` expression, so no skipped placeholder jobs appear.
+- **Why macOS on the PR event:** macOS runners are the slow, scarce resource. Pushes to branches
+  without a PR, and pushes to `main` after a merge, still get Windows and Ubuntu.
+- **Docs-only changes skip CI** (`paths-ignore`: `docs/**`, `prompts/**`, `**/*.md`, `LICENSE`, on
+  both triggers, shared through a YAML anchor). The catch: if the last push to a PR is docs-only,
+  its push run (Windows, Ubuntu) is skipped. The PR run (macOS) still happens, because `pull_request`
+  filters look at the whole PR diff. So the PR shows only the macOS check for its newest commit.
+- `timeout-minutes: 10`; no pip self-upgrade; concurrency cancel kept.
+- **uv instead of pip for installing, CI only** (`astral-sh/setup-uv`, pinned to the v10.4.2 commit
+  because that repo publishes no moving major tag). Measured on real runs, in seconds, for setup
+  (setup-python's pip-cache restore, or setup-uv) plus the Install step:
+
+  | OS | pip + pip cache | uv + uv cache | uv, no cache |
+  |---|---|---|---|
+  | Ubuntu | 11, 10 | 4, 5, 6 | 2, 4 |
+  | Windows | 32, 16 | 9, 16, 9 | 9, 11 |
+  | macOS | 12, 11 | 4 | see the PR report |
+
+  Whole-job times went from 16–17 s to 10–12 s on Ubuntu, and from 27–53 s to 25–28 s on Windows.
+  The Windows Test step alone varies 1–13 s between identical runs, which is runner noise, so
+  single runs are not reliable.
+- **No download cache, a deviation from "keep the pip cache":** with uv, the cache never paid
+  off. Restoring it from GitHub's cache was as slow as uv downloading the ~30 MB of wheels from
+  PyPI (on Windows, restore alone took up to 9 s), and saving it adds a post-job step. Without a
+  cache, the workflow is also simpler.
+- **macOS queueing** is the largest and least predictable part of a run. The same tiny macOS job
+  queued for 4–7 s on some runs and for 10 minutes on others today. Nothing in the workflow
+  controls this.
