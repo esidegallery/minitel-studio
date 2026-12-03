@@ -63,3 +63,25 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   lead-in before data, repeat the answer sequence every 10 s while ringing, 0.3 s carrier-loss
   timeout. All modem timings are provisional (PROTOCOL.md §4 [D]) until Phase 2 measures them.
 - **Guard against drift:** a test loads `minitel.example.toml` and checks it equals the defaults.
+
+## 2026-12-03: CLI shape: stubs fail loudly; one lazy `sounddevice` loader
+- **Stubs** print "not implemented yet (phase N)" to stderr and exit with status 1, so a script
+  cannot mistake an unbuilt command for success. Each stub already declares the arguments from
+  ARCHITECTURE.md §6, so `mts COMMAND --help` documents the plan; later phases may change them.
+  `mts` with no command prints help and exits with status 2 (a usage error).
+- **`mts render` is listed as Phase 1**, not 4: the Phase 1 prompt renders `.vdt` files, and Phase 4
+  adds `.mtp.json` input.
+- **`mts serve --transport`** accepts `audio|ws|tcp|loopback`: ARCHITECTURE.md §6 names `tcp`, the
+  Phase 5 prompt names `loopback`, and both transports are planned.
+- **Lazy audio:** `transport/devices.py` owns `load_sounddevice()`, the only place that imports
+  `sounddevice`. It turns a missing package or missing PortAudio into a short message with the fix
+  for that OS. Phase 3's `AudioTransport` should reuse it. A test imports every module in a fresh
+  interpreter and fails if `sounddevice` got loaded.
+- **`mts devices` output:** grouped by host API on every OS. On Windows, WASAPI and MME come first,
+  since those are the ones we expect to use. System-wide defaults are marked on the device, and
+  each host API's own defaults are listed under it. Names are cleaned of control characters: real
+  Windows WDM-KS drivers put CR/LF in names (seen on Tim's PC). The notes explain the
+  "one card, two devices" case and, on Windows, MME's 31-character name limit.
+- **Console safety:** `main()` sets `errors="replace"` on stdout and stderr. Device names can hold
+  characters that a redirected Windows console (cp1252) cannot encode, and a listing command
+  should never crash on that.
