@@ -110,3 +110,27 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 - **Why:** it is the simplest licence and lets anyone reuse the code, as ARCHITECTURE.md suggested.
   The cost: AGPL code (pynitel) can never be copied in, since that would force the whole project
   under the AGPL. It stays a behavioural reference only, which CLAUDE.md already requires.
+
+## 2026-12-03: CI on every push, full matrix (replaces "CI matrix and triggers")
+- **Context:** the repo is now public, so Actions minutes are free and cost no longer limits CI.
+- **Decision:** Windows, macOS and Ubuntu × Python 3.12, 3.13 and 3.14 (9 jobs), on pushes to any
+  branch, on pull requests, and on manual runs. Jobs are named like `windows / py3.13` so the
+  Actions UI and `gh pr checks` stay readable.
+- **No double runs:** a PR from a branch in this repo already gets the push run's checks, so the
+  `pull_request` trigger skips its jobs unless the PR comes from a fork. **Option rejected:** letting
+  both run, which tests every commit twice and lists 18 checks on each PR.
+- **Concurrency:** a newer push to the same branch still cancels the older run, so that results are
+  quick, not to save money.
+
+## 2026-12-03: Line endings and identity are pinned in repo-local git config
+- **Decision:** `.git/config` sets `core.autocrlf=false`, `core.eol=lf`, `user.name` and `user.email`.
+  The remote URL carries the personal login (`https://esidegallery@github.com/...`), so Git Credential
+  Manager picks the personal account's sign-in for this repo. A committed `.editorconfig` makes editors
+  write LF, UTF-8 and a final newline (4-space indent for Python; 2-space for JS, HTML, CSS, JSON,
+  YAML and TOML). Markdown keeps trailing whitespace, since two trailing spaces are a line break.
+- **Why repo-local:** this PC also has a work GitHub account and work repos, whose global settings
+  (`core.autocrlf=true`, the work identity) must stay untouched. `.gitattributes` already normalises
+  the repo; `autocrlf=false` stops git converting LF to CRLF in Tim's working tree, so files on
+  disk match the repo byte for byte.
+- **Not rewritten:** commits made before this change keep their old author identity, because
+  rewriting published history is not worth it.
