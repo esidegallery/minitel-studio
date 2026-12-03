@@ -45,14 +45,14 @@ prompts/             the phase prompts used to build this (history)
 ## Commands
 Windows (PowerShell):
 ```powershell
-py -3.12 -m venv .venv ; .\.venv\Scripts\Activate.ps1
+py -3 -m venv .venv ; .\.venv\Scripts\Activate.ps1   # py -3 = newest installed Python 3 (must be 3.12+)
 pip install -e ".[dev]"
 pytest -q                      # all tests (hardware tests skipped unless -m hardware)
 mts --help
 ```
 macOS (Terminal). Use Python 3.12+ from python.org or Homebrew; the system `python3` is too old:
 ```bash
-python3.12 -m venv .venv && source .venv/bin/activate
+python3.12 -m venv .venv && source .venv/bin/activate   # or python3.13, python3.14, ...
 pip install -e ".[dev]"
 pytest -q
 mts --help

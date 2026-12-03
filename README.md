@@ -20,13 +20,13 @@ registered but print "not implemented yet (phase N)" until their phase lands.
 1. **Install Python 3.12 or newer**, either from [python.org](https://www.python.org/downloads/)
    or with winget:
    ```powershell
-   winget install Python.Python.3.13
+   winget install Python.Python.3.14
    ```
    Both install the `py` launcher. `py -0` lists the versions you have.
-2. **Create a virtual environment** in the repository folder. Use whichever 3.12+ version you
-   have, e.g. `py -3.13` or `py -3.14`:
+2. **Create a virtual environment** in the repository folder. `py -3` picks the newest
+   Python 3 you have installed; check first that `py -3 --version` says 3.12 or newer:
    ```powershell
-   py -3.12 -m venv .venv
+   py -3 -m venv .venv
    ```
 3. **Activate it** (do this in every new PowerShell window):
    ```powershell
@@ -57,16 +57,16 @@ Communications tab to "Do nothing".
 1. **Install Python 3.12 or newer** from [python.org](https://www.python.org/downloads/) (the
    installer works on Intel and Apple Silicon) or with Homebrew:
    ```bash
-   brew install python@3.13
+   brew install python@3.14
    ```
    Don't use the system `python3` that comes with macOS: it is too old.
 2. **Create and activate a virtual environment** in the repository folder:
    ```bash
-   python3.13 -m venv .venv
+   python3.14 -m venv .venv
    source .venv/bin/activate
    ```
-   (Use `python3.12` or whichever 3.12+ version you installed. Activate again in every new
-   Terminal window.)
+   (Use whichever 3.12+ version you installed, e.g. `python3.12` or `python3.13`. Activate
+   again in every new Terminal window.)
 3. **Install Minitel Studio:**
    ```bash
    pip install -e ".[dev]"
