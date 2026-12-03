@@ -41,13 +41,18 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: pyproject.toml
+
+      # uv is a much faster drop-in for pip. CI only: it is not a project dependency, and
+      # people still install with pip. Its download cache is keyed on pyproject.toml.
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
 
       # No PortAudio is installed on purpose: Ubuntu runners lack it, and nothing may need it
       # at import time. Tests that need real audio are marked `hardware` and skipped here.
       - name: Install
-        run: python -m pip install -e ".[dev]"
+        run: uv pip install --system -e ".[dev]"
 
       - name: Test
         run: pytest -q
