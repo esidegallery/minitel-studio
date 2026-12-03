@@ -6,8 +6,6 @@ without it (for example Ubuntu CI runners). So it is imported only inside
 same loader so that every audio entry point fails with the same friendly message.
 """
 
-from __future__ import annotations
-
 import importlib
 import re
 import sys

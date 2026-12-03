@@ -136,3 +136,16 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   disk match the repo byte for byte.
 - **Not rewritten:** commits made before this change keep their old author identity, because
   rewriting published history is not worth it.
+
+## 2026-12-03: Minimum Python raised to 3.14
+- **Options:** keep supporting 3.12+ and test all three versions on every OS (9 CI jobs); support
+  3.12+ but test only one version (CI would not test what we claim); require 3.14.
+- **Decision:** `requires-python = ">=3.14"`. CI tests exactly 3.14, so every supported version is tested.
+- **Why:** Tim's PC has 3.14, and the Mac can install it from python.org or Homebrew. With one version,
+  CI can be one job per OS (see the CI entry below). The `from __future__ import annotations`
+  lines are gone, since 3.14 evaluates annotations lazily by default (PEP 649).
+- **Dependency floors** were raised to the first releases with Python 3.14 wheels: numpy 2.3.2 and
+  aiohttp 3.13 (checked on PyPI). pytest is now 8.4, the first release that supports 3.14.
+  sounddevice is pure Python and stays at 0.5.
+- **Docs:** CLAUDE.md, README, ARCHITECTURE.md, HARDWARE.md and START-HERE.md now say 3.14
+  (`py -3.14` on Windows, `python3.14` on macOS). Older DECISIONS entries stay as history.

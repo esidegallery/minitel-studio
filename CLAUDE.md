@@ -17,7 +17,7 @@ the project on a **MacBook**. He wants to
 add a short entry to `docs/DECISIONS.md` (date, decision, options considered, why).
 
 ## Hard constraints
-- Python **3.12+**. Runtime deps are limited to **numpy, sounddevice, aiohttp**. Dev dep: pytest.
+- Python **3.14+**. Runtime deps are limited to **numpy, sounddevice, aiohttp**. Dev dep: pytest.
   Adding any dependency needs a DECISIONS.md entry and a strong reason.
 - Designer UI: **plain HTML/CSS/JS ES modules**. No npm, no bundler, no framework, no CDN.
   Everything is served locally.
@@ -45,14 +45,14 @@ prompts/             the phase prompts used to build this (history)
 ## Commands
 Windows (PowerShell):
 ```powershell
-py -3 -m venv .venv ; .\.venv\Scripts\Activate.ps1   # py -3 = newest installed Python 3 (must be 3.12+)
+py -3.14 -m venv .venv ; .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
 pytest -q                      # all tests (hardware tests skipped unless -m hardware)
 mts --help
 ```
-macOS (Terminal). Use Python 3.12+ from python.org or Homebrew; the system `python3` is too old:
+macOS (Terminal). Use Python 3.14 from python.org or `brew install python@3.14`; the system `python3` is too old:
 ```bash
-python3.12 -m venv .venv && source .venv/bin/activate   # or python3.13, python3.14, ...
+python3.14 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 pytest -q
 mts --help

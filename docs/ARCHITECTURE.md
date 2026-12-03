@@ -21,7 +21,7 @@ phone-network dialling, multi-line servers.
 
 ## 2. Stack decision
 
-**Python 3.12+ for everything except the designer UI, which is plain HTML + JavaScript
+**Python 3.14+ for everything except the designer UI, which is plain HTML + JavaScript
 (ES modules, no bundler, no npm) served locally by the Python app.**
 
 | Dependency | Why | Notes |
@@ -309,7 +309,7 @@ runs compile → modulate → play (or `mts wav` and play in any player).
 - **Modem loopback:** bytes → modulate → (noise, gain error, ±1 % frequency offset, our own 1200-baud TX mixed in at +20 dB on the 75-baud channel) → demodulate → identical bytes. Measure the error rate against SNR.
 - **Fixtures:** the hxc test WAVs, which must decode to sensible Videotex, plus Tim's own recordings of the Minitel's 75-baud keystrokes. These live in `tests/fixtures/` and are git-ignored if licensing is unclear; tests skip when they are missing.
 - **Screenshots:** `render_png` output reviewed by Claude Code and committed for key pages.
-- **CI:** GitHub Actions on `windows-latest`, `macos-latest` and `ubuntu-latest`, Python 3.12 and 3.13. No audio hardware in CI: `sounddevice` is imported lazily, and audio tests carry `@pytest.mark.hardware`.
+- **CI:** GitHub Actions on `windows-latest`, `macos-latest` and `ubuntu-latest`, Python 3.14 (see DECISIONS.md for which OS runs on which event). No audio hardware in CI: `sounddevice` is imported lazily, and audio tests carry `@pytest.mark.hardware`.
 - **Manual hardware checklist** in `docs/HARDWARE.md`, updated after each hardware milestone.
 
 ## 9. Phases

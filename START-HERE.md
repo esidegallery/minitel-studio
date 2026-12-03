@@ -44,7 +44,7 @@ prompts/00 … 08           ← one prompt per phase, pasted into Claude Code in
 
 ## Your friend's Mac
 Everything is cross-platform: Windows 11 and macOS, Intel or Apple Silicon. On the Mac:
-- install Python 3.12+ from python.org or Homebrew (not the built-in `python3`);
+- install Python 3.14 from python.org or Homebrew (not the built-in `python3`);
 - allow Microphone access for Terminal;
 - set the USB card to 48 kHz in Audio MIDI Setup.
 

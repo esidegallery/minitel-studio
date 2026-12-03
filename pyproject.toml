@@ -7,18 +7,17 @@ name = "minitel-studio"
 version = "0.1.0.dev0"
 description = "Page designer and programmable server for a real Minitel 1, over a software V.23 modem."
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
-    "numpy>=1.26",
+    # Floors are the first releases with Python 3.14 wheels (sounddevice is pure Python).
+    "numpy>=2.3.2",
     "sounddevice>=0.5",
-    "aiohttp>=3.9",
+    "aiohttp>=3.13",
 ]
 classifiers = [
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: MacOS",
@@ -28,7 +27,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8.4"]  # 8.4 is the first pytest to support Python 3.14
 
 [project.scripts]
 mts = "minitel_studio.cli:main"
