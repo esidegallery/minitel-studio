@@ -1,15 +1,21 @@
 name: CI
 
-# The repo is public, so Actions minutes are free: test every push on every branch, on all
-# three OSes and every supported Python.
-#
-# PRs from branches in this repo are covered by the push run, which GitHub shows on the PR.
-# The pull_request trigger is only for PRs from forks (which do not trigger a push here); for
-# same-repo PRs its jobs are skipped, so each commit is tested once.
+# One job per OS, Python 3.14 only (the only version we support), split across events so
+# each PR commit is tested exactly once on each OS:
+#   push (any branch, including main)  -> Windows and Ubuntu
+#   pull_request (same-repo PR)        -> macOS
+#   pull_request from a fork, or a manual run -> all three (forks trigger no push run here)
+# Changes that only touch docs skip CI entirely.
 on:
   push:
     branches: ["**"]
+    paths-ignore: &docs-only
+      - "docs/**"
+      - "prompts/**"
+      - "**/*.md"
+      - "LICENSE"
   pull_request:
+    paths-ignore: *docs-only
   workflow_dispatch:
 
 permissions:
@@ -22,36 +28,26 @@ concurrency:
 
 jobs:
   test:
-    # A plain name: GitHub appends the matrix values, giving "test (windows, 3.13)" in the
-    # Actions UI and in `gh pr checks`. A name built from ${{ matrix.* }} would show up
-    # unexpanded on the skipped same-repo pull_request job (its `if` is evaluated before the
-    # matrix expands), so it reads just "test" there.
-    name: test
-    if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name != github.repository
+    name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        os: [windows, macos, ubuntu]
-        python: ["3.12", "3.13", "3.14"]
+        os: ${{ fromJSON(github.event_name == 'push' && '["windows","ubuntu"]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && '["macos"]' || '["windows","ubuntu","macos"]') }}
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python }}
+          python-version: "3.14"
           cache: pip
           cache-dependency-path: pyproject.toml
 
       # No PortAudio is installed on purpose: Ubuntu runners lack it, and nothing may need it
       # at import time. Tests that need real audio are marked `hardware` and skipped here.
       - name: Install
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+        run: python -m pip install -e ".[dev]"
 
       - name: Test
         run: pytest -q
