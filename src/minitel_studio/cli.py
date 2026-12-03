@@ -59,6 +59,10 @@ def _write_screen(screen, args: argparse.Namespace, output: Path | None) -> None
     from minitel_studio.emulator.render import render_png, render_text
 
     if args.text:
+        # Sextants and accents need UTF-8. On Windows a redirected stdout otherwise uses the
+        # ANSI code page and `mts render page.vdt --text > out.txt` would fail.
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8")
         print(render_text(screen, ansi=args.colour, grey=not args.colour, show_row0=args.row0))
     if output is not None:
         render_png(screen, output, scale=args.scale, grey=not args.colour, show_row0=args.row0)
