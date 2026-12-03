@@ -102,3 +102,11 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 - **No PortAudio in CI:** Ubuntu runners don't have it, which is exactly what proves imports stay
   lazy. Windows and macOS runners do load sounddevice's bundled PortAudio, so `mts devices` gets a
   real (if device-less) run there through the test suite.
+
+## 2026-12-03: Licence: MIT
+- **Options:** MIT; Apache-2.0; GPL-3.0-or-later; AGPL-3.0-or-later.
+- **Decision:** MIT (Tim's choice). Copyright is held by "Minitel Studio contributors", which covers
+  Tim and the collaborator without listing names in the file.
+- **Why:** it is the simplest licence and lets anyone reuse the code, as ARCHITECTURE.md suggested.
+  The cost: AGPL code (pynitel) can never be copied in, since that would force the whole project
+  under the AGPL. It stays a behavioural reference only, which CLAUDE.md already requires.

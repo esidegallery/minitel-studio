@@ -134,3 +134,8 @@ pytest -m hardware      # tests that need the real audio interface
 ```
 
 CI runs the tests on Windows, macOS and Linux.
+
+## Licence
+
+MIT: see [LICENSE](LICENSE). pynitel (AGPL-3.0) and miedit are used as behavioural references
+only; no code or assets are copied from them.
