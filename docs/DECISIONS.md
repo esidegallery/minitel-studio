@@ -85,3 +85,14 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 - **Console safety:** `main()` sets `errors="replace"` on stdout and stderr. Device names can hold
   characters that a redirected Windows console (cp1252) cannot encode, and a listing command
   should never crash on that.
+
+## 2026-12-03: CI matrix and triggers
+- **Matrix:** Windows, macOS and Ubuntu × Python 3.12 and 3.13, plus Windows × 3.14, because Tim's
+  PC has 3.14 (and only 3.14) installed. A full 3.14 row would add two more jobs, one on a 10×-cost
+  macOS runner, for little extra coverage.
+- **Triggers:** pull requests, pushes to `main`, and manual runs. Not every branch push: the repo is
+  private, where macOS minutes count 10× and Windows 2× against the free allowance, and a PR branch
+  would otherwise run every job twice.
+- **No PortAudio in CI:** Ubuntu runners don't have it, which is exactly what proves imports stay
+  lazy. Windows and macOS runners do load sounddevice's bundled PortAudio, so `mts devices` gets a
+  real (if device-less) run there through the test suite.
