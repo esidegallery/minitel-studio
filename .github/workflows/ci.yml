@@ -47,8 +47,7 @@ jobs:
       # Pinned to a commit: setup-uv publishes only exact tags (there is no moving "v10").
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
-          enable-cache: true
-          cache-dependency-glob: pyproject.toml
+          enable-cache: false
 
       # No PortAudio is installed on purpose: Ubuntu runners lack it, and nothing may need it
       # at import time. Tests that need real audio are marked `hardware` and skipped here.
