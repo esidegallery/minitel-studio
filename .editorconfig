@@ -1,0 +1,18 @@
+# Editor settings shared by everyone (https://editorconfig.org). VS Code needs the
+# "EditorConfig for VS Code" extension; most other editors support it built in.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.md]
+# Two trailing spaces are a hard line break in Markdown.
+trim_trailing_whitespace = false
+
+[*.{js,mjs,html,css,json,yml,yaml,toml}]
+indent_size = 2
