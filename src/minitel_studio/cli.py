@@ -55,6 +55,63 @@ def cmd_config(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _write_screen(screen, args: argparse.Namespace, output: Path | None) -> None:
+    from minitel_studio.emulator.render import render_png, render_text
+
+    if args.text:
+        # Sextants and accents need UTF-8. On Windows a redirected stdout otherwise uses the
+        # ANSI code page and `mts render page.vdt --text > out.txt` would fail.
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8")
+        print(render_text(screen, ansi=args.colour, grey=not args.colour, show_row0=args.row0))
+    if output is not None:
+        render_png(screen, output, scale=args.scale, grey=not args.colour, show_row0=args.row0)
+        print(f"wrote {output}", file=sys.stderr)
+
+
+def cmd_render(args: argparse.Namespace) -> int:
+    from minitel_studio.emulator.interpreter import Interpreter
+
+    page: Path = args.page
+    if page.name.endswith(".mtp.json"):
+        print("mts render: .mtp.json pages arrive in phase 4; render a .vdt for now", file=sys.stderr)
+        return EXIT_FAILURE
+    try:
+        data = page.read_bytes()
+    except OSError as e:
+        print(f"mts render: cannot read {page}: {e}", file=sys.stderr)
+        return EXIT_FAILURE
+    interpreter = Interpreter()
+    interpreter.feed(data)
+    for warning in interpreter.warnings:
+        print(f"mts render: {page.name}: {warning}", file=sys.stderr)
+    output = args.output
+    if output is None and not args.text:
+        output = page.with_suffix(".png")
+    _write_screen(interpreter.screen, args, output)
+    return EXIT_OK
+
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    from minitel_studio.demo import demo_page
+    from minitel_studio.emulator.interpreter import emulate
+
+    data = demo_page()
+    if args.vdt is not None:
+        args.vdt.parent.mkdir(parents=True, exist_ok=True)
+        args.vdt.write_bytes(data)
+        print(f"wrote {args.vdt} ({len(data)} bytes)", file=sys.stderr)
+    _write_screen(emulate(data), args, args.output)
+    return EXIT_OK
+
+
+def _add_view_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--colour", action="store_true", help="draw in colour instead of Minitel 1 greys")
+    p.add_argument("--text", action="store_true", help="also print the screen as text")
+    p.add_argument("--scale", type=int, default=2, help="pixels per screen pixel (default: 2)")
+    p.add_argument("--row0", action="store_true", help="include the status row (row 0)")
+
+
 # --- stubs ----------------------------------------------------------------------------------
 
 
@@ -110,10 +167,20 @@ def build_parser() -> argparse.ArgumentParser:
     add("term", _stub("term", 3), "interactive raw terminal to the Minitel over audio")
     add("probe", _stub("probe", 3), "answer, send capability test pages, ask ENQROM, log results")
 
-    # Phase 1 (.vdt) and Phase 4 (.mtp.json): render
-    p = add("render", _stub("render", 1), "screenshot a page through the emulator (PNG)")
-    p.add_argument("page", type=Path, help="page file (.vdt, or .mtp.json from phase 4)")
-    p.add_argument("-o", "--output", type=Path, metavar="PNG", help="output PNG file")
+    # Phase 1: emulator (.mtp.json input arrives in phase 4)
+    p = add("render", cmd_render, "screenshot a .vdt page through the emulator (PNG)")
+    p.add_argument("page", type=Path, help="page file (.vdt; .mtp.json from phase 4)")
+    p.add_argument(
+        "-o", "--output", type=Path, metavar="PNG", help="output PNG (default: next to the page)"
+    )
+    _add_view_options(p)
+    p = add("demo", cmd_demo, "build the showcase page and render it")
+    p.add_argument(
+        "-o", "--output", type=Path, metavar="PNG", default=Path("out/demo.png"),
+        help="output PNG (default: out/demo.png)",
+    )
+    p.add_argument("--vdt", type=Path, metavar="VDT", help="also save the page's Videotex bytes")
+    _add_view_options(p)
 
     # Phase 4: page model and compiler
     p = add("compile", _stub("compile", 4), "compile a page to .vdt, with size and warnings")

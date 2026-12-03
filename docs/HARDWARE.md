@@ -50,6 +50,10 @@ Record what has actually been seen on the device. Tim fills this in, and Claude 
 
 ## Capability probe results (Phase 3)
 
+The test pages in `tests/data/` (screenshots in `docs/screenshots/`) can be played to the
+Minitel from Phase 2 (`mts play`) and compared with the screenshots. The last rows of the
+table name the page to use and what to look for.
+
 | Feature | Works? | Notes |
 |---|---|---|
 | Lower-case display | | |
@@ -70,6 +74,14 @@ Record what has actually been seen on the device. Tim fills this in, and Claude 
 | PRO3 echo routing | | |
 | Function keys: Envoi, Retour, Répétition, Guide, Annulation, Sommaire, Correction, Suite | | |
 | How lower case / accents are typed on the ABCD keyboard | | |
+| Zone ends at end of row (`delimiters.vdt` 5): "round" on the next row is on black, and after LF "black" is on black but " blue-again[D]" is blue | | |
+| Delimiter does not recolour to its right (`delimiters.vdt` 4): only the first cell is blue, "bcdef" stays on black | | |
+| DEL (0x7F) in G0 (`cursor.vdt`): "expect A C" shows `A C`, and the cursor does not move | | |
+| Double width at column 40 (`double_size.vdt`): "B" at column 40 is normal width, "C" wraps to the next row | | |
+| Double size over double size (`double_size.vdt`): x clips C's top-left, y removes D entirely, F clips E to its left half, "+" replaces W's right half | | |
+| Page mode (`cursor.vdt`): "Z" at row 24 column 40 puts "*" at row 1 column 1 with no scrolling | | |
+| Row 0 (`cursor.vdt`): the status-row text ends `...012345Z` (no wrap), and LF returns to row 18 ("ok") | | |
+| G0 `` ^ \ ` { \| } ~ `` (`charsets.vdt` row 13): ASCII shapes, or other symbols? Note which | | |
 
 ## Measured line values
 - Answer preamble that works: 2100 Hz for ___ s, silence ___ ms, then 1300 Hz.

@@ -115,10 +115,22 @@ On the hxc2001 page, the one-way test works as follows: the user starts playback
 | 1F | US | cursor addressing (§8) / sub-article separator |
 | 7F | DEL | erase position |
 
+Notes on §7 (emulator behaviour; the Phase 1 test pages show each one):
+- **DEL (0x7F)** in G0 erases the cell under the cursor and **does not move** the cursor [D].
+  In G1 the same byte is the full block (§12) [C].
+- **CAN** fills with spaces in the current foreground and the active background (§10) [D].
+- **Page mode** [C]: there is no scrolling. Moving past row 24 (by writing, HT or LF) goes to
+  row 1; moving before row 1 (by BS or VT) goes to row 24. Writing at row 24 column 40 leaves
+  the cursor at row 1 column 1.
+- **Row 0** [C]: the cursor gets there only with `US 40 <col>`. Text there does not wrap: at
+  column 40 the cursor stays put and the next character overwrites it. LF leaves row 0 and
+  returns to where the cursor was before the US. US, RS and FF also leave it. FF does not clear it.
+
 ## 8. Cursor addressing [S]
 
 `US, 0x40 + row, 0x40 + col`. Example from the spec: `1F 45 59 41` writes "A" at row 5, column 25.
 Row 0 is addressed with `US 0x40 <col>`. Avoid the alternative `US 0x3X 0x3Y` form.
+If one arrives, the emulator reads `US 3X 3Y` as **row 10X+Y, column 1** and logs a warning [C].
 
 **Attribute reset after US / RS / FF [C/D]:** these are article and sub-article separators, and
 common practice is to assume the current attributes return to defaults (white on black, G0, normal
@@ -141,6 +153,11 @@ Colour index: 0 black, 1 red, 2 green, 3 yellow, 4 blue, 5 magenta, 6 cyan, 7 wh
 STUM1B lists 29 attribute codes: 8 foreground, 8 background, 4 sizes, 2 blink, 2 mask, 2 lining, 2 polarity [S].
 Full-screen mask and unmask are `ESC 23 20 58` and `ESC 23 20 5F` [S].
 
+How the emulator treats sequences it does not act on (an emulator choice, not a device fact):
+`ESC [` (the Minitel 1B's ANSI-style CSI) is consumed up to its final byte (0x40–0x7E); PRO1/2/3
+are consumed with their arguments (§14); any other `ESC x` is consumed as two bytes. A C0 control
+byte inside a sequence aborts the sequence and is then executed. Each case logs a warning.
+
 ## 10. Per-character vs serial ("zone") attributes [S]. This is the subtle part.
 
 - **Per-character** attributes apply to the next character written:
@@ -151,7 +168,20 @@ Full-screen mask and unmask are `ESC 23 20 58` and `ESC 23 20 5F` [S].
   - In text (G0) mode the delimiter is a **space (0x20)**.
   - In mosaic (G1) mode **any G1 character** is a delimiter for background colour.
   - The first space after a serial attribute counts as a delimiter even if nothing changes.
-- In G1 mode, "lining" means **separated (disjoint) mosaics**. Lining is cleared on leaving G1 and disjoint is cleared on entering it [S].
+- In G1 mode, "lining" means **separated (disjoint) mosaics**. STUM1B says lining is cleared on
+  leaving G1 and disjoint on entering it [S]. Every SO or SI enters one set and leaves the other,
+  so we read this as **lining and disjoint are both cleared on any SO/SI** [C/D]. Clearing only
+  the attribute of the set being entered would show the same result now, but could let a stale
+  value come back after a later switch; clearing both cannot.
+- **Zones end at the end of a row** [C]. A character on a new row (reached by wrapping, LF, VT,
+  BS, HT or CR to another row) has the default background, no conceal and no lining until the
+  next delimiter. The *latched* value is not cleared by a row change, only by US, RS and FF, so
+  the first delimiter on the new row applies it again [D].
+- **A delimiter does not recolour cells already on the screen** [D]. The zone applies to the
+  delimiter and to the characters written after it; cells to its right that were written
+  earlier keep their background.
+- A mosaic is a delimiter, and the zone it starts carries on into text written after SI. G1
+  bytes 0x40–0x5F (capitals, §12) are delimiters too [C/D].
 
 **Consequence for the designer:** in a run of text, the background can only change at a space
 (or at a mosaic cell). A word cannot start with a new background colour unless the cell before it
@@ -168,6 +198,8 @@ n is the low 6 bits, so at most 63 repeats per REP. Chain REPs for longer runs. 
 
 ### G0 (alphanumeric)
 ASCII 0x20–0x7E. The keyboard defaults to upper case in Videotex [S]. Lower-case display on an early Minitel 1 is **[D]**.
+Whether `` ^ \ ` { | } ~ `` (0x5E, 0x5C, 0x60, 0x7B–0x7E) show their ASCII shapes on the Minitel 1 is
+**[D]**; the emulator draws ASCII. Avoid them in pages until the probe has answered.
 
 ### G1 (mosaic / semigraphic) [C]
 After SO, bytes 0x20–0x3F and 0x60–0x7F are 2 × 3 block patterns. Bit 0x20 is always set, and the other bits map to blocks:
@@ -184,6 +216,7 @@ code = 0x20 | sum(bits)      0x20 = empty, 0x7F = full block
 ```
 Cell block heights in pixels are 3/4/3 of the 10 rows [C]. There are 128 forms: 64 joined plus 64 disjoint (separated) [S].
 In G1, bytes 0x40–0x5F show the G0 capital letters [C/D].
+0x7F in G1 is the full block [C]; in G0 it is DEL (§7).
 
 ### G2 via SS2 [S]
 Accents are **non-spacing**: `SS2 <accent> <letter>`. For example, é = `19 42 65`.
@@ -236,6 +269,14 @@ definitions). To import one, run it through the emulator and read back the resul
 - [ ] Always re-emit attributes after US/RS/FF.
 - [ ] A background change in text needs a delimiter space; validate and warn.
 - [ ] Double height/size characters sit on the **lower** row and extend **up** into the row above. They are ignored on rows 0 and 1 [S]. Double width covers the cell to the right.
+  - On row 1, double size keeps its double width and drops only the height [D].
+  - **Double width at column 40** has no room, so the emulator draws it at normal width (double
+    size becomes double height) [D].
+  - **Writing over part of a big character** [D]. The bottom-left cell (the *anchor*) holds the
+    glyph; the others are *covered*. Writing over a covered cell turns that cell into an ordinary
+    cell, and the big glyph is drawn clipped to the cells it still covers. Writing over the
+    anchor removes the whole glyph: its covered cells become spaces in its colours. This applies
+    to text, mosaics, CAN, DEL and other big characters alike.
 - [ ] Writing at column 40 wraps the cursor. Be careful with the last cell of row 24.
 - [ ] Our RX input contains our TX. Band-limit before demodulating.
 - [ ] Echo typed characters from the server; Correction and Annulation are handled server-side.
