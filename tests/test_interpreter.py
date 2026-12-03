@@ -141,7 +141,7 @@ def test_can_clears_to_end_of_row_without_moving() -> None:
 
 
 def test_can_uses_current_fg_and_active_bg() -> None:
-    # §7 note [C]
+    # §7 note [D]
     s = screen(B().text("AB").bg(Colour.BLUE).text(" C").fg(Colour.RED).raw(BS * 2 + b"\x18"))
     assert all(s[1, c].bg == BLUE and s[1, c].fg == RED for c in range(3, 41))
     assert s[1, 2].bg == Colour.BLACK

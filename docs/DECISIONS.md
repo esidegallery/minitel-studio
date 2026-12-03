@@ -228,3 +228,78 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   Gatekeeper, so the first launch needs right-click → Open (or a signed/notarised wrapper). The
   launcher opens a Terminal window, though M1 does not type in it. macOS asks for microphone
   permission for Terminal on the first live session.
+
+## 2026-12-03: Cell layout, and how double-size characters are stored
+- **Decision:** `Cell` is a frozen, slotted dataclass (`ch`, `mode`, `fg`, `bg`, `blink`, `inverse`,
+  `underline`, `conceal`, `size`). Mode is `t` (text), `m` (mosaic) or `_` (covered by a
+  neighbouring double-size character). A big character's glyph lives in its bottom-left
+  **anchor** cell. Each covered cell reuses `size` to say which way its anchor lies (double
+  height: the row below; double width: the column to the left; double size: below-left).
+- **Options considered:** a separate "owner" grid; storing the anchor's coordinates in each
+  covered cell; storing only the anchor and working out coverage at render time.
+- **Why:** a covered cell can find its anchor, and an anchor can check which of its cells are
+  still its own, from the cells alone. That makes overwrites and clipping (next entry) simple and
+  keeps `Cell` a small value with no references, which the designer can share (one Cell type).
+  `underline` means lining in text and "separated" in mosaics, as the protocol does (§10).
+
+## 2026-12-03: Writing over part of a double-size character
+- **Decision:** writing over a covered cell makes it an ordinary cell, and the big glyph is drawn
+  clipped to the cells it still covers. Writing over the anchor removes the whole glyph; its
+  covered cells become spaces in its colours. PROTOCOL.md §16 note, tagged [D], with a HARDWARE.md
+  probe line and `tests/data/double_size.vdt`.
+- **Options considered:** removing the whole glyph on any overwrite; leaving stale covered cells.
+- **Why:** it matches how a character-cell display generator behaves (each cell is drawn from its
+  own memory; the anchor holds the code), and it is deterministic for the designer. Tim's Minitel
+  will settle it.
+
+## 2026-12-03: Serial attributes: pending and active zones
+- **Decision:** the screen keeps per-character attributes, plus two sets of zone attributes
+  (background, conceal, lining): *pending* (set by ESC) and *active* (copied from pending at a
+  delimiter: a G0 space or any G1 character). A row change clears the active set but keeps the
+  pending one, so the next delimiter on the new row applies it again. Delimiters never recolour
+  cells already on screen. US, RS and FF reset everything.
+- **Why:** this is the simplest model that fits STUM1B §10 and common emulators. The two [D]
+  parts (pending survives a row change; no recolouring) are recorded in PROTOCOL.md §10 and each
+  has a HARDWARE.md probe line and a labelled case in `tests/data/delimiters.vdt`.
+
+## 2026-12-03: Unknown and malformed input never raises
+- **Decision:** the interpreter consumes unknown ESC sequences, PRO1/2/3, CSI (`ESC [` … final
+  byte) and stray SEP sequences, and records a warning (`mts render` prints them). A C0 control
+  byte inside a sequence aborts it and is then executed. SS2 in G1 is ignored.
+- **Why:** `.vdt` files from elsewhere (and line noise in Phase 2) must not crash the renderer, and
+  the warnings show what was skipped. Executing the interrupting control is what a byte-driven
+  terminal does.
+
+## 2026-12-03: An original 8 × 10 font, generated from a readable source
+- **Decision:** `tools/make_font.py` holds every glyph as a small hand-drawn picture (5 columns,
+  rows 1–9 of a 10-row cell) and writes `assets/font_g0.json` (hex rows). Accented letters are
+  composed at run time from a base letter and an accent overlay. On capitals, accents that sit
+  above are made room for by dropping the letter's second row ("squeezing") rather than
+  overlapping the letter. The JSON is LF-only and a test checks it matches the generator.
+- **Options considered:** hand-editing JSON; deriving from an existing Minitel font (ruled out by
+  the licensing rule in CLAUDE.md).
+- **Why:** the drawings can be reviewed and changed in a text editor, the same JSON will feed the
+  browser renderer, and composing accents keeps the font small. 1-row accents over full-height
+  capitals were illegible in `tools/font_preview.py`, which led to the squeeze.
+
+## 2026-12-03: Our own minimal PNG writer
+- **Decision:** `emulator/png.py` writes 8-bit RGB PNGs with `zlib` and `struct` (and decodes them
+  for tests).
+- **Options considered:** Pillow.
+- **Why:** about 40 lines, no new dependency (CLAUDE.md limits runtime dependencies), and nothing
+  else in the project needs image processing.
+
+## 2026-12-03: Test pages as raw bytes; screenshots committed and checked by pixels
+- **Decision:** the `tests/data/*.vdt` pages are written by `tools/make_test_pages.py` from explicit
+  bytes, not with the Builder, so they test the interpreter independently. `tools/make_screenshots.py`
+  renders them (and the demo) to `docs/screenshots/`. `tests/test_pages.py` fails if either is out
+  of date, comparing decoded pixels rather than PNG bytes because zlib output can differ by
+  platform.
+- **Why:** the screenshots are the visual record that a person (and the reviewer) can inspect, and
+  they will be compared against the real Minitel in Phase 2. Checking them in a test means they
+  cannot silently drift from the code.
+
+## 2026-12-03: `mts render --text` always writes UTF-8
+- **Decision:** text output reconfigures stdout to UTF-8.
+- **Why:** on Windows, Python 3.14 encodes a redirected stdout in the ANSI code page, so
+  `mts render page.vdt --text > out.txt` failed on the mosaic sextants. A subprocess test covers it.

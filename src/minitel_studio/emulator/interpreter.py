@@ -310,11 +310,14 @@ class Interpreter:
         s = self.screen
         if delimiter or g1_char:
             # §10: a space (in G0) or any G1 character is a delimiter: the pending zone
-            # attributes become the active ones, starting with this character.
+            # attributes become the active ones, starting with this character. Cells already
+            # on the screen are not recoloured (PROTOCOL.md §10 note [D]).
             s.active = ZoneAttributes(s.pending.bg, s.pending.conceal, s.pending.lining)
         size = s.attrs.size if not g1_char else Size.NORMAL
         if size & Size.DOUBLE_HEIGHT and s.row <= FIRST_ROW:
-            size &= ~Size.DOUBLE_HEIGHT  # §16 [S]: double height is ignored on rows 0 and 1
+            # §16 [S]: double height is ignored on rows 0 and 1; double size keeps its width
+            # there (PROTOCOL.md §16 note [D]).
+            size &= ~Size.DOUBLE_HEIGHT
         if size & Size.DOUBLE_WIDTH and s.col == LAST_COL:
             size &= ~Size.DOUBLE_WIDTH  # PROTOCOL.md §16 note [D]: no room: normal width
         cell = Cell(
@@ -393,7 +396,7 @@ class Interpreter:
     def _cancel(self) -> None:
         """CAN: spaces from the cursor to the end of the row; the cursor does not move (§7).
 
-        PROTOCOL.md §7 note [C]: the spaces take the current foreground and active background.
+        PROTOCOL.md §7 note [D]: the spaces take the current foreground and active background.
         """
         s = self.screen
         for col in range(s.col, LAST_COL + 1):
@@ -407,7 +410,8 @@ class Interpreter:
     def _goto(self, row: int, col: int) -> None:
         s = self.screen
         if row != s.row:
-            # PROTOCOL.md §10 note [C]: zone attributes end at the end of a row.
+            # PROTOCOL.md §10 note [C]: zone attributes end at the end of a row. The latched
+            # (pending) value is kept, so the next delimiter applies it again (§10 note [D]).
             s.active = ZoneAttributes()
         s.row, s.col = row, col
 
