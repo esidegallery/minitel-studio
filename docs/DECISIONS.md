@@ -185,3 +185,46 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 - **macOS queueing** is the largest and least predictable part of a run. The same tiny macOS job
   queued for 4–7 s on some runs and for 10 minutes on others today. Nothing in the workflow
   controls this.
+
+## 2026-12-03: CI: Windows on every push, macOS by hand (replaces the CI entries above)
+- **Decision:** every push to any branch (`main` included) runs one job, Windows with Python 3.14,
+  installing with uv. There is no `pull_request` trigger and no Ubuntu job. macOS runs only on a manual
+  `workflow_dispatch` with the boolean input `macos=true`, which tests Windows and macOS together.
+  `paths-ignore` (docs-only), the concurrency cancel and `timeout-minutes: 10` stay.
+  `actions/checkout` and `actions/setup-python` are upgraded to v7; the only breaking change in v7 is
+  setup-python dropping its `pip-install` input, which we don't use.
+- **Options considered:** a separate `macos.yml`, or an input on the main workflow. **Chose the
+  input:** one file to maintain, and the steps cannot drift apart between the two OSes.
+- **Why:** measured earlier today, macOS runners queued for about 10 minutes on most runs, which
+  made each PR wait 10 minutes for a 12-second job. Windows is Tim's platform and covers the real
+  development loop. macOS matters most when a version is handed to the Mac user, so it is checked
+  deliberately at those points (CLAUDE.md, "Running a macOS check"). Ubuntu is not a target
+  platform. The property it guarded, that nothing imports `sounddevice` at import time, is still
+  enforced on Windows by a test that checks a fresh interpreter.
+- **Trade-offs accepted:** macOS-only breakage is found at the next manual check, not on every push.
+  PRs from forks get no CI run, since there is no `pull_request` trigger (fine while the only
+  contributors push to this repo). A docs-only push gets no run, so a PR whose newest commit is
+  docs-only shows the checks of its last code commit.
+
+## 2026-12-03: The macOS user only runs the app; plan for a no-terminal launcher
+- **Requirement:** the macOS user (M1) is not a developer. Everything M1 uses must eventually start
+  from a double-click, with no terminal typing, compiler, Xcode or Homebrew.
+- **Intended approach (Phase 8):** a `.command` launcher that installs uv if missing (a single
+  binary, installed per user without admin rights), runs `uv python install 3.14` (a prebuilt,
+  standalone Python), installs the project and its dependencies, then starts the app and opens the
+  browser.
+- **Options considered:** PyInstaller or py2app bundles (signing, notarisation and Apple Silicon/Intel
+  builds to maintain); a python.org installer plus instructions (still needs a terminal); Homebrew
+  (developer tooling). uv keeps "one Python, one install" and needs nothing preinstalled.
+- **Constraints this puts on every phase:**
+  - every dependency must ship binary wheels for macOS arm64 and x86_64. numpy, sounddevice (which
+    bundles PortAudio) and aiohttp all do;
+  - nothing may need `git`: on macOS, `git` triggers the Xcode command-line tools install. Updates
+    will come as a download or through the launcher;
+  - nothing M1 must set may be file-only in the long run. The audio device picker and levels should
+    become settable in the app (the designer UI is the natural place);
+  - the app opens its own browser tab.
+- **Open for Phase 8:** a `.command` file downloaded from the internet is quarantined by
+  Gatekeeper, so the first launch needs right-click → Open (or a signed/notarised wrapper). The
+  launcher opens a Terminal window, though M1 does not type in it. macOS asks for microphone
+  permission for Terminal on the first live session.

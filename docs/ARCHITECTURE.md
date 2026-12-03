@@ -13,6 +13,11 @@ Rename freely; it only needs doing once.
    keystrokes and run small Python scripts ("services") that decide what happens next.
 3. **Simple to set up on Windows 11 and macOS:** one Python install, one `pip install`, three runtime
    dependencies, no build step for the UI. Tim uses Windows; a collaborator uses a MacBook.
+   **The macOS user (M1) is not a developer and only runs the app.** Everything M1 uses must
+   eventually work from a double-click launcher, with no terminal typing, compiler or Homebrew.
+   The intended approach (Phase 8) is a `.command` launcher that installs uv if needed and uses
+   it to fetch Python 3.14 and the dependencies. Avoid any dependency or design choice that
+   would make this hard (see DECISIONS.md).
 4. **Testable without the Minitel:** a built-in emulator and a "virtual Minitel" in the browser,
    so most development and all CI run without hardware.
 
@@ -309,7 +314,7 @@ runs compile → modulate → play (or `mts wav` and play in any player).
 - **Modem loopback:** bytes → modulate → (noise, gain error, ±1 % frequency offset, our own 1200-baud TX mixed in at +20 dB on the 75-baud channel) → demodulate → identical bytes. Measure the error rate against SNR.
 - **Fixtures:** the hxc test WAVs, which must decode to sensible Videotex, plus Tim's own recordings of the Minitel's 75-baud keystrokes. These live in `tests/fixtures/` and are git-ignored if licensing is unclear; tests skip when they are missing.
 - **Screenshots:** `render_png` output reviewed by Claude Code and committed for key pages.
-- **CI:** GitHub Actions on `windows-latest`, `macos-latest` and `ubuntu-latest`, Python 3.14 (see DECISIONS.md for which OS runs on which event). No audio hardware in CI: `sounddevice` is imported lazily, and audio tests carry `@pytest.mark.hardware`.
+- **CI:** GitHub Actions, Python 3.14: `windows-latest` on every push; `macos-latest` on a manual run (`gh workflow run ci.yml -f macos=true`). See DECISIONS.md. No audio hardware in CI: `sounddevice` is imported lazily, and audio tests carry `@pytest.mark.hardware`.
 - **Manual hardware checklist** in `docs/HARDWARE.md`, updated after each hardware milestone.
 
 ## 9. Phases

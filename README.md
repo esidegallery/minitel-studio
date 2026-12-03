@@ -53,6 +53,9 @@ Communications tab to "Do nothing".
 
 ## macOS setup
 
+These steps are for developing on a Mac. For people who only use the app, a double-click
+launcher that needs no terminal is planned (Phase 8).
+
 1. **Install Python 3.14 or newer** from [python.org](https://www.python.org/downloads/) (the
    installer works on Intel and Apple Silicon) or with Homebrew:
    ```bash
@@ -131,7 +134,8 @@ pytest -q               # everything that runs without hardware (this is what CI
 pytest -m hardware      # tests that need the real audio interface
 ```
 
-CI runs the tests on Windows, macOS and Linux.
+CI runs the tests on Windows (Python 3.14) for every push. macOS is tested on request with a
+manual run: `gh workflow run ci.yml --ref <branch> -f macos=true`.
 
 ## Licence
 

@@ -25,7 +25,14 @@ add a short entry to `docs/DECISIONS.md` (date, decision, options considered, wh
   - Use `pathlib` and avoid OS-specific APIs. Where they are unavoidable (for example console key
     input), put both implementations behind one helper.
   - Give both PowerShell and macOS Terminal commands in docs.
-  - CI runs on Windows, macOS and Linux.
+  - CI runs on Windows for every push. macOS is checked by hand (see "Running a macOS check").
+- **The macOS user (M1) is not a developer and only runs the app.** Everything M1 uses must
+  eventually work from a double-click launcher, with no terminal typing, compiler or Homebrew.
+  The plan (Phase 8) is a `.command` launcher that installs uv if needed and uses it to fetch
+  Python 3.14 and the dependencies. Avoid any dependency or design choice that would make that
+  hard: every dependency must ship binary wheels for macOS arm64 and x86_64; nothing may need
+  Xcode, Homebrew or `git` on the Mac; and anything M1 must set (such as the audio devices) should
+  eventually be settable from the app, not only by editing files. See DECISIONS.md.
 - Audio may use **one duplex device or separate input and output devices** (USB sound cards with
   separate mic/headphone jacks can appear as two devices). Never assume they are the same device.
 - Keep `sounddevice` imports lazy so that everything except live audio works in CI without audio hardware.
@@ -86,13 +93,23 @@ report back to that reviewer, so reports must be complete and reviewable.
   published history, and never change global git config (`git config --global`, the global
   credential helper). This PC also has a work GitHub account; this repo's identity, line endings
   and remote login live in its own `.git/config`.
+- **Running a macOS check.** CI only tests macOS on request. Run one when Tim asks, before a
+  version is handed to the macOS user, and at each hardware milestone:
+  ```
+  gh workflow run ci.yml --ref <branch> -f macos=true
+  gh run list --workflow ci.yml --event workflow_dispatch --branch <branch> --limit 1   # get the run id
+  gh run watch <id> --exit-status
+  ```
+  The run tests Windows and macOS. Put the result and the run URL in the report. GitHub's macOS
+  runners often queue for about 10 minutes before starting.
 - **Protocol facts:** do not change `docs/PROTOCOL.md` facts without citing a source or a hardware
   result.
 - **Final report format** (also the PR body):
   1. **Summary:** what was built, in a few lines.
   2. **Deviations from the prompt** and why (or "none").
   3. **Decisions** added to DECISIONS.md (titles).
-  4. **Tests:** count passed/skipped locally (OS + Python), plus CI status per job.
+  4. **Tests:** count passed/skipped locally (OS + Python), plus CI status per job (and the macOS
+     check, if one was run).
   5. **How Tim can try it:** exact PowerShell commands.
   6. **Hardware to-do:** anything that can only be checked on the Minitel or audio card.
   7. **Open questions** for Tim or the reviewer.
