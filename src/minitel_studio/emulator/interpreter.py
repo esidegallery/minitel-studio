@@ -16,7 +16,8 @@ from minitel_studio.emulator.cell import (
     MODE_TEXT,
     Cell,
     anchor_offset,
-    covered_offsets,
+    fit_size,
+    place,
 )
 from minitel_studio.emulator.screen import Screen, ZoneAttributes
 from minitel_studio.videotex.charsets import compose_accent, g2_symbol, is_g1_letter, is_mosaic_code
@@ -55,6 +56,7 @@ from minitel_studio.videotex.codes import (
 log = logging.getLogger(__name__)
 
 ERROR_GLYPH = "�"  # what SUB (0x1A) displays: the Minitel's error symbol (PROTOCOL.md §3, §7)
+_WIDE = (Size.DOUBLE_WIDTH, Size.DOUBLE)  # sizes that take two columns
 CSI_MAX = 16  # give up on an ESC [ sequence that has no final byte after this many bytes
 
 
@@ -313,13 +315,8 @@ class Interpreter:
             # attributes become the active ones, starting with this character. Cells already
             # on the screen are not recoloured (PROTOCOL.md §10 note [D]).
             s.active = ZoneAttributes(s.pending.bg, s.pending.conceal, s.pending.lining)
-        size = s.attrs.size if not g1_char else Size.NORMAL
-        if size & Size.DOUBLE_HEIGHT and s.row <= FIRST_ROW:
-            # §16 [S]: double height is ignored on rows 0 and 1; double size keeps its width
-            # there (PROTOCOL.md §16 note [D]).
-            size &= ~Size.DOUBLE_HEIGHT
-        if size & Size.DOUBLE_WIDTH and s.col == LAST_COL:
-            size &= ~Size.DOUBLE_WIDTH  # PROTOCOL.md §16 note [D]: no room: normal width
+        # §16 [S] and notes [D]: no double height on rows 0-1, no double width at column 40.
+        size = fit_size(s.attrs.size, s.row, s.col) if not g1_char else Size.NORMAL
         cell = Cell(
             ch=ch,
             mode=MODE_TEXT,
@@ -329,11 +326,11 @@ class Interpreter:
             inverse=s.attrs.inverse and not g1_char,
             underline=s.active.lining,
             conceal=s.active.conceal,
-            size=Size(size),
+            size=size,
         )
         self._place(cell, s.row, s.col)
         self._last = ("g1letter" if g1_char else MODE_TEXT, ch)
-        self._advance(2 if size & Size.DOUBLE_WIDTH else 1)
+        self._advance(2 if size in _WIDE else 1)
 
     def _put_mosaic(self, ch: str) -> None:
         """Write a G1 mosaic. Background applies at once: a mosaic is a delimiter (§10)."""
@@ -355,35 +352,7 @@ class Interpreter:
     # --- placing cells, including double size (PROTOCOL.md §16 and its overwrite note [D]) -----
 
     def _place(self, cell: Cell, row: int, col: int) -> None:
-        """Put ``cell`` at (row, col); if it is a double-size anchor, also mark the cells it
-        covers. Writing over part of an existing big character follows PROTOCOL.md §16 [D]:
-
-        - writing over an *anchor* removes the whole big character (its covered cells become
-          spaces in its colours);
-        - writing over a *covered* cell turns just that cell into an ordinary cell; the anchor
-          stays and its glyph is drawn clipped to the cells it still covers.
-        """
-        s = self.screen
-        targets = [(row, col)]
-        targets += [(row + dr, col + dc) for dr, dc, _ in covered_offsets(cell.size)]
-        for r, c in targets:
-            self._release_anchor(r, c)
-        s[row, col] = cell
-        for dr, dc, direction in covered_offsets(cell.size):
-            s[row + dr, col + dc] = Cell("", MODE_COVERED, cell.fg, cell.bg, size=direction)
-
-    def _release_anchor(self, row: int, col: int) -> None:
-        """If (row, col) is a double-size anchor, remove its big character."""
-        s = self.screen
-        old = s[row, col]
-        if not old.is_anchor:
-            return
-        for dr, dc, direction in covered_offsets(old.size):
-            r, c = row + dr, col + dc
-            if s.in_bounds(r, c):
-                covered = s[r, c]
-                if covered.mode == MODE_COVERED and covered.size == direction:
-                    s[r, c] = Cell(" ", MODE_TEXT, old.fg, old.bg)
+        place(self.screen, cell, row, col)
 
     def anchor_of(self, row: int, col: int) -> tuple[int, int] | None:
         """For a covered cell, the position of its anchor (or None if it has none)."""

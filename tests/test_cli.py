@@ -16,13 +16,12 @@ STUBS = {
     "analyse": (2, ["in.wav"]),
     "term": (3, []),
     "probe": (3, []),
-    "compile": (4, ["page.mtp.json", "-o", "page.vdt"]),
     "import-vdt": (4, ["in.vdt", "-o", "page.mtp.json"]),
     "serve": (5, ["services/hello.py", "--transport", "ws"]),
     "virtual": (5, []),
     "designer": (6, ["--port", "8371"]),
 }
-IMPLEMENTED = {"devices", "config", "render", "demo"}
+IMPLEMENTED = {"devices", "config", "render", "demo", "compile"}
 
 
 def subcommands() -> set[str]:
@@ -163,7 +162,11 @@ def test_render_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> No
     assert cli.main(["render", str(tmp_path / "missing.vdt")]) == cli.EXIT_FAILURE
     assert "cannot read" in capsys.readouterr().err
     assert cli.main(["render", str(tmp_path / "p.mtp.json")]) == cli.EXIT_FAILURE
-    assert "phase 4" in capsys.readouterr().err
+    assert "cannot read" in capsys.readouterr().err
+    bad = tmp_path / "bad.mtp.json"
+    bad.write_text("{}", encoding="utf-8")
+    assert cli.main(["render", str(bad)]) == cli.EXIT_FAILURE
+    assert "format" in capsys.readouterr().err
 
 
 def test_render_text_survives_a_redirected_stdout(tmp_path: Path) -> None:

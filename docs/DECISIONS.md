@@ -315,3 +315,33 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   two-way link needs more hardware iteration.
 - **Trade-offs:** the compiler aims for correctness over size (pages are larger and slower to send
   than they need to be), and the editor has no regions, shapes or selection yet.
+
+## 2026-12-07: The page model reuses the emulator's cells and placement rules
+- **Decision:** `Page` is 24 × 40 of the emulator's own `Cell` (rows 1–24) plus name, regions,
+  meta and two options (`cursor`, `clear`). Edits go through the same `place()` and `fit_size()`
+  the interpreter uses, now in `emulator/cell.py`, so a double-size character behaves in the
+  editor exactly as it does on the screen (clipping, removal, no double height on row 1, no
+  double width in column 40). `regions` is stored but not validated yet.
+- **Why:** with one set of rules, `emulate(compile(page)) == page` is an exact equality, and
+  there is no second model of the screen to drift from the first.
+
+## 2026-12-07: Compiler: a shadow interpreter, a dependency-ordered write, no size tricks yet
+- **Decision:** `compile_page` feeds every byte it emits through a shadow `Interpreter` and sends
+  an attribute only when that terminal's state differs from what the next cell needs. Cells are
+  written in a topological order (a big character before any cell that overwrites part of it;
+  a delimiter before the text that takes its zone), kept as close to reading order as possible,
+  with a delimiter and its text written together. A text cell whose zone was lost on the way
+  (after a US or a wrap) gets it back from a space written in its place, then BS. This is only
+  done where the page has the right delimiter on the cell's left, so the result looks the same
+  whether the Minitel applies zones when writing or when drawing (PROTOCOL.md §10 note [D]).
+  Anything still different becomes a warning with row and column.
+- **Options considered:** plain row-by-row order with a repair pass afterwards (fails on
+  overlapping big characters); bottom-to-top order (fails on others); tracking terminal state by
+  hand (a second model of the protocol).
+- **Why:** the round-trip test over 2000 random pages (with overlapping and clipped big characters)
+  passes only with the dependency order; the simpler orders each failed on hundreds of pages.
+  Size is left for later (roadmap): every content run starts with a US, and only runs of 4 or
+  more use REP.
+- **Page validity:** a page is valid when every non-space text cell has the zone (background,
+  conceal, underline) of the nearest delimiter on its left. The compiler warns about any cell
+  that breaks this; `tests/pagegen.py` generates valid pages by the same rule.

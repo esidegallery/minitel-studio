@@ -69,26 +69,75 @@ def _write_screen(screen, args: argparse.Namespace, output: Path | None) -> None
         print(f"wrote {output}", file=sys.stderr)
 
 
+class PageError(Exception):
+    """A page file that cannot be read or compiled; the message is for the user."""
+
+
+def page_bytes(path: Path) -> tuple[bytes, list[str]]:
+    """The Videotex bytes of a page file and any warnings: a ``.mtp.json`` page is compiled,
+    a ``.vdt`` file is used as it is."""
+    if path.name.endswith(".mtp.json"):
+        from minitel_studio.page.compiler import compile_page
+        from minitel_studio.page.io import PageFormatError, load
+
+        try:
+            result = compile_page(load(path))
+        except OSError as e:
+            raise PageError(f"cannot read {path}: {e}") from None
+        except PageFormatError as e:
+            raise PageError(f"{path}: {e}") from None
+        return result.data, [str(w) for w in result.warnings]
+    try:
+        return path.read_bytes(), []
+    except OSError as e:
+        raise PageError(f"cannot read {path}: {e}") from None
+
+
 def cmd_render(args: argparse.Namespace) -> int:
     from minitel_studio.emulator.interpreter import Interpreter
 
     page: Path = args.page
-    if page.name.endswith(".mtp.json"):
-        print("mts render: .mtp.json pages arrive in phase 4; render a .vdt for now", file=sys.stderr)
-        return EXIT_FAILURE
     try:
-        data = page.read_bytes()
-    except OSError as e:
-        print(f"mts render: cannot read {page}: {e}", file=sys.stderr)
+        data, warnings = page_bytes(page)
+    except PageError as e:
+        print(f"mts render: {e}", file=sys.stderr)
         return EXIT_FAILURE
     interpreter = Interpreter()
     interpreter.feed(data)
-    for warning in interpreter.warnings:
+    for warning in warnings + interpreter.warnings:
         print(f"mts render: {page.name}: {warning}", file=sys.stderr)
     output = args.output
     if output is None and not args.text:
-        output = page.with_suffix(".png")
+        output = page.parent / (_stem(page) + ".png")
     _write_screen(interpreter.screen, args, output)
+    return EXIT_OK
+
+
+def _stem(path: Path) -> str:
+    """The file name without .mtp.json or another suffix."""
+    name = path.name
+    return name[: -len(".mtp.json")] if name.endswith(".mtp.json") else path.stem
+
+
+def cmd_compile(args: argparse.Namespace) -> int:
+    page: Path = args.page
+    if not page.name.endswith(".mtp.json"):
+        print("mts compile: give a .mtp.json page", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        data, warnings = page_bytes(page)
+    except PageError as e:
+        print(f"mts compile: {e}", file=sys.stderr)
+        return EXIT_FAILURE
+    output = args.output or page.parent / (_stem(page) + ".vdt")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(data)
+    from minitel_studio.page.compiler import BYTES_PER_SECOND_1200
+
+    seconds = len(data) / BYTES_PER_SECOND_1200
+    print(f"wrote {output}: {len(data)} bytes, {seconds:.1f} s at 1200 baud", file=sys.stderr)
+    for warning in warnings:
+        print(f"mts compile: warning: {warning}", file=sys.stderr)
     return EXIT_OK
 
 
@@ -167,9 +216,9 @@ def build_parser() -> argparse.ArgumentParser:
     add("term", _stub("term", 3), "interactive raw terminal to the Minitel over audio")
     add("probe", _stub("probe", 3), "answer, send capability test pages, ask ENQROM, log results")
 
-    # Phase 1: emulator (.mtp.json input arrives in phase 4)
-    p = add("render", cmd_render, "screenshot a .vdt page through the emulator (PNG)")
-    p.add_argument("page", type=Path, help="page file (.vdt; .mtp.json from phase 4)")
+    # Emulator
+    p = add("render", cmd_render, "screenshot a page through the emulator (PNG or text)")
+    p.add_argument("page", type=Path, help="page file (.mtp.json or .vdt)")
     p.add_argument(
         "-o", "--output", type=Path, metavar="PNG", help="output PNG (default: next to the page)"
     )
@@ -183,9 +232,11 @@ def build_parser() -> argparse.ArgumentParser:
     _add_view_options(p)
 
     # Phase 4: page model and compiler
-    p = add("compile", _stub("compile", 4), "compile a page to .vdt, with size and warnings")
+    p = add("compile", cmd_compile, "compile a page to .vdt, with size and warnings")
     p.add_argument("page", type=Path, help="page file (.mtp.json)")
-    p.add_argument("-o", "--output", type=Path, metavar="VDT", help="output .vdt file")
+    p.add_argument(
+        "-o", "--output", type=Path, metavar="VDT", help="output .vdt (default: next to the page)"
+    )
     p = add("import-vdt", _stub("import-vdt", 4), "convert a .vdt into an editable .mtp.json page")
     p.add_argument("vdt", type=Path, help="input .vdt file")
     p.add_argument("-o", "--output", type=Path, metavar="MTP", help="output .mtp.json file")
