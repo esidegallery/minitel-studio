@@ -388,3 +388,47 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   modem (75 baud, with our own transmission mixed in) is deferred and will be designed for that
   harder signal. The hxc WAVs decode with it with zero parity errors, which is also how the 2.000 s
   lead-in was measured to the first start bit.
+
+## 2026-12-07: The editor keeps the page in the browser, with JS ports checked against Python
+- **Decision:** the browser holds the page being edited in `model.js`, a port of `Page.set_cell`,
+  `place`, `fit_size` and `set_mosaic_pixel`, and draws it with `renderer.js`, a port of
+  `render_rgb`. The server validates every page it saves, compiles or sends. Everything numeric
+  (font bitmaps, colours, grey levels, mosaic bits, flag bits, geometry) comes from `/api/spec`,
+  built from `videotex/codes.py`, so the JS has no protocol constants of its own.
+- **Options considered:** a server round trip for every edit (simple, but every brush pixel
+  waits on HTTP and undo gets awkward); a JS-only model with no checks (the two copies of the rules
+  drift apart silently).
+- **Why:** drawing must feel instant, and the rules really are small (about 100 lines). The risk
+  of two copies is handled by `tests/test_designer_js.py`, which runs the JS under node: the
+  renderer must draw exactly `render_rgb`'s pixels for the demo, the test pages and random pages,
+  and 150 random edit sequences must give the same saved layers as Python. Node is only a test
+  tool (the test skips without node 22+); the app needs no node, npm or build step.
+
+## 2026-12-07: The Virtual Minitel is server-side emulation streamed by server-sent events
+- **Decision:** "Send to emulator" posts the page; the server compiles it and feeds the bytes to
+  the Python emulator at 120 bytes/s, and streams the screen (the `.mtp.json` layer format, rows
+  0-24) to the browser at 10 frames a second over SSE (`EventSource`).
+- **Options considered:** a WebSocket (two-way, which the MVP does not need); a JS emulator in the
+  browser (a third copy of the Videotex interpreter).
+- **Why:** one emulator, the one the tests trust, so the Virtual Minitel shows what the compiled
+  bytes really do, at the speed the real Minitel will draw them. SSE is plain HTTP, reconnects by
+  itself and works in Safari, Chrome and Edge.
+
+## 2026-12-07: Editor rules for backgrounds, the brush and the eraser
+- **Decision:** typing a character whose background differs from its zone recolours the space
+  just before it, if there is one, so the band visibly starts one cell early as on the real
+  Minitel. Otherwise the compiler's warning marks the cell (a red corner, and the list in the
+  status bar). The mosaic brush paints in the current foreground and background; erasing keeps
+  the cell's colours. Backspace leaves a space in the old background, so the rest of a coloured
+  band keeps its colour. Erasing any part of a big character removes all of it.
+- **Why:** these keep what you see in the editor equal to what the Minitel shows, without
+  hiding the serial-attribute rule (PROTOCOL.md §10) that a designer has to learn anyway.
+
+## 2026-12-07: Pages live in Documents; the version comes from .git or a VERSION file
+- **Decision:** the default pages folder is `~/Documents/Minitel Studio/pages` on both systems
+  (`--pages` or `[paths] pages` override it). The version shown is `<version>+<short SHA>`, read
+  from `.git` directly, or from a `VERSION` file that the Mac launcher writes.
+- **Why:** the Mac launcher replaces the app folder on every update, so pages must live outside
+  it, somewhere the friend can find in Finder. `git` is never run: on a Mac without Apple's
+  developer tools, running `git` opens an "install the tools?" dialog. macOS may ask once
+  whether Terminal may use the Documents folder; MAC-SETUP.md says to click OK.

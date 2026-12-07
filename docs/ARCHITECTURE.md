@@ -204,6 +204,18 @@ The runner loads a service by path, runs one session at a time per transport, ca
 exceptions (shows an error page and logs the trace) and **hot-reloads** the service file on save.
 
 ### 4.7 `designer`: web UI plus API
+
+**As built for the MVP (2026-12-07).** `designer/server.py` serves `GET /api/version`,
+`/api/spec` (font, colours, mosaic layout and page format, built from Python so the JS holds no
+protocol numbers), `/api/status`, `GET /api/pages`, `GET|PUT /api/pages/{name}`,
+`POST /api/validate|compile|export.vdt`, `POST /api/emulator/send` with
+`GET /api/emulator/stream` (server-sent events: the server emulates the bytes at 120 bytes/s
+and streams the screen), and `POST /api/minitel/send|hangup`. The front end is
+`static/index.html`, `style.css` and three modules: `js/renderer.js` (shared by the editor and
+the Virtual Minitel), `js/model.js` (the page and its editing rules) and `js/editor.js` (the
+UI). `tests/test_designer_js.py` runs the first two under node and compares them with Python.
+The plan below is the full designer; what the MVP leaves out is listed in §9.
+
 - `mts designer [--pages DIR]` starts aiohttp on `http://127.0.0.1:8370` and opens the browser.
 - API:
   - `GET/PUT /api/pages/{name}`;

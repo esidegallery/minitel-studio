@@ -16,9 +16,8 @@ STUBS = {
     "import-vdt": (4, ["in.vdt", "-o", "page.mtp.json"]),
     "serve": (5, ["services/hello.py", "--transport", "ws"]),
     "virtual": (5, []),
-    "designer": (6, ["--port", "8371"]),
 }
-IMPLEMENTED = {"devices", "config", "render", "demo", "compile", "wav", "send", "analyse"}
+IMPLEMENTED = {"devices", "config", "render", "demo", "compile", "wav", "send", "analyse", "designer"}
 
 
 def subcommands() -> set[str]:

@@ -1,12 +1,10 @@
-"""The web designer: an aiohttp app serving a plain HTML/CSS/JS front end and a JSON API.
+"""The web designer: an aiohttp app serving a plain HTML/CSS/JS editor and a JSON API.
 
-Responsibilities (ARCHITECTURE.md §4.7):
-
-- ``mts designer`` serves ``static/`` and the API (pages, compile, preview, import-vdt,
-  export, send, font) on http://127.0.0.1:8370.
-- ``static/``: ES modules with no build step, no npm and no CDN. The grid renderer is
-  shared with the virtual Minitel.
-
-Foundation (renderer, text tool, palettes, save/load, preview, send) in **Phase 6**;
-drawing tools (mosaic brush, shapes, fill, selection, regions, undo, warnings) in **Phase 7**.
+- ``server.py``: ``mts designer``. Serves ``static/`` and the API (pages, compile, export,
+  the Virtual Minitel stream, send to Minitel) on http://127.0.0.1:8370.
+- ``spec.py``: ``/api/spec``, everything the browser needs (font, colours, mosaic layout, page
+  format) built from the Python sources, so the JavaScript holds no protocol numbers.
+- ``static/``: ES modules with no build step, no npm and no CDN. ``renderer.js`` draws both the
+  editor canvas and the Virtual Minitel; ``model.js`` holds the page and its editing rules;
+  ``editor.js`` is the UI. ``tests/test_designer_js.py`` checks both against Python.
 """

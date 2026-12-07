@@ -128,6 +128,25 @@ keeps its own.
 
 The audio output settings are used by `mts send` and the designer's "Send to Minitel".
 
+## Edit pages and send them
+
+`mts designer` opens the page editor in your browser (Safari, Chrome or Edge). Draw with the
+mosaic brush, type text, then use **Send to emulator** (the Virtual Minitel, at the real speed)
+or **Send to Minitel** (through the USB sound card; press Connexion/Fin first). Pages are saved
+in `Documents/Minitel Studio/pages`. Screenshots: [docs/screenshots/](docs/screenshots/).
+
+Windows (PowerShell):
+```powershell
+mts designer                                   # opens http://127.0.0.1:8370/
+mts send pages\welcome.mtp.json                # send a page from the command line
+mts wav pages\welcome.mtp.json -o out\welcome.wav   # or make a WAV to play in any player
+```
+macOS: the friend's Mac uses a one-command install and a desktop launcher; see
+[docs/MAC-SETUP.md](docs/MAC-SETUP.md). From a terminal, the commands are the same with `/`.
+
+`mts send` and the editor play to the USB card ("USB PnP Sound Device") by name, without
+changing the computer's default output. `mts devices` shows which device that is.
+
 ## Try the emulator
 
 `mts demo` draws a showcase page (text, the 8 grey levels, all mosaics, accents, sizes and

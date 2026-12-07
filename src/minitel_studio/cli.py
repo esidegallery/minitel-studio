@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from minitel_studio import __version__
+from minitel_studio.version import full_version
 
 EXIT_OK = 0
 EXIT_FAILURE = 1
@@ -256,6 +256,65 @@ def cmd_analyse(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_designer(args: argparse.Namespace) -> int:
+    import asyncio
+    import logging
+    import webbrowser
+
+    from aiohttp import web
+
+    from minitel_studio.designer.server import HOST, Designer, default_pages_dir
+    from minitel_studio.transport.audio_out import Sender
+
+    config = _config(args, "designer")
+    if config is None:
+        return EXIT_FAILURE
+    if args.pages is not None:
+        pages = args.pages.expanduser().resolve()
+    elif "paths.pages" in config.from_file:
+        pages = config.paths.pages
+    else:
+        pages = default_pages_dir()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(message)s", datefmt="%H:%M:%S")
+    logging.getLogger("aiohttp.access").setLevel(logging.WARNING)  # the UI polls /api/status
+    log = logging.getLogger("minitel_studio.designer")
+    version = full_version()
+    designer = Designer(pages, Sender(config.audio, config.modem), version)
+    url = f"http://{HOST}:{args.port}/"
+
+    async def serve() -> int:
+        log.info("Minitel Studio %s", version)
+        log.info("Pages folder: %s", pages)
+        runner = web.AppRunner(designer.app(), handle_signals=False)
+        await runner.setup()
+        try:
+            await web.TCPSite(runner, HOST, args.port).start()
+        except OSError as e:
+            await runner.cleanup()
+            print(
+                f"mts designer: cannot listen on {url} ({e.strerror or e}).\n"
+                "Is Minitel Studio already running? Then use that window, or pick another port:"
+                f" mts designer --port {args.port + 1}",
+                file=sys.stderr,
+            )
+            return EXIT_FAILURE
+        log.info("Editor: %s  (Safari, Chrome or Edge)", url)
+        log.info("Close this window, or press Ctrl+C, to stop Minitel Studio.")
+        if not args.no_browser:
+            webbrowser.open(url)
+        try:
+            await asyncio.Event().wait()  # until Ctrl+C or the window closes
+        finally:
+            await runner.cleanup()
+        return EXIT_OK
+
+    try:
+        return asyncio.run(serve())
+    except KeyboardInterrupt:
+        print("Stopped.")
+        return EXIT_OK
+
+
 def cmd_demo(args: argparse.Namespace) -> int:
     from minitel_studio.demo import demo_page
     from minitel_studio.emulator.interpreter import emulate
@@ -297,7 +356,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Minitel Studio: page designer and programmable server for a real Minitel 1.",
         epilog="Docs: README.md and docs/ in the repository. Run 'mts COMMAND --help' for details.",
     )
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {full_version()}")
     parser.add_argument(
         "--config",
         type=Path,
@@ -374,9 +433,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("service", type=Path, nargs="?", help="service script (.py) to run")
 
     # Phase 6: designer
-    p = add("designer", _stub("designer", 6), "open the page designer in the browser")
-    p.add_argument("--pages", type=Path, metavar="DIR", help="pages folder (default: from config)")
+    p = add("designer", cmd_designer, "open the page editor in the browser")
+    p.add_argument(
+        "--pages", type=Path, metavar="DIR",
+        help="pages folder (default: [paths] pages in minitel.toml if set, "
+        "else Documents/Minitel Studio/pages)",
+    )
     p.add_argument("--port", type=int, default=8370, help="HTTP port (default: 8370)")
+    p.add_argument("--no-browser", action="store_true", help="do not open a browser window")
 
     return parser
 

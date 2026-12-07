@@ -23,12 +23,18 @@ BAR_WIDTH = 5  # 8 bars x 5 columns = the full 40-column width
 MOSAICS_PER_ROW = 16
 
 
-def demo_page() -> bytes:
+SUBTITLE = "emulator showcase - phase 1"
+FOOTER = "Minitel Studio - mts demo"
+
+
+def demo_page(subtitle: str = SUBTITLE, footer: str = FOOTER) -> bytes:
+    """The showcase page. The designer's test card passes its version and date in
+    ``subtitle`` and ``footer`` so a photo of the Minitel says what was sent."""
     b = Builder().clear().cursor(False)
 
     # Title: double size, anchored on row 2 so it extends up into row 1.
     b.pos(2, 7).size(Size.DOUBLE).text("MINITEL STUDIO")
-    b.pos(3, 8).fg(Colour.CYAN).text("emulator showcase - phase 1")
+    b.pos(3, 8).fg(Colour.CYAN).text(subtitle[:33])
 
     # Lower-case support at a glance: the same words in mixed case and in capitals.
     b.pos(4, 1).fg(Colour.YELLOW).text("Lower case: the two lines must differ")
@@ -84,5 +90,5 @@ def demo_page() -> bytes:
     b.bg(Colour.WHITE).fg(Colour.BLACK).text(" white ").bg(Colour.BLACK).fg(Colour.WHITE)
     b.text(" no-space:").bg(Colour.WHITE).text("X")
 
-    b.pos(24, 1).fg(Colour.GREEN).text("Minitel Studio - mts demo")
+    b.pos(24, 1).fg(Colour.GREEN).text(footer[:40])
     return b.bytes()

@@ -169,6 +169,23 @@ def render_png(
     """Draw the screen as a PNG. Writes it to ``path`` if given, and returns the PNG bytes."""
     if scale < 1:
         raise ValueError("scale must be at least 1")
+    canvas = _render(screen, grey, show_row0)
+    png = encode_png(canvas.width * scale, canvas.height * scale, canvas.scaled(scale))
+    if path is not None:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(png)
+    return png
+
+
+def render_rgb(screen: Screen, grey: bool = True, show_row0: bool = False) -> tuple[int, int, bytes]:
+    """The screen as raw RGB pixels at 1:1: ``(width, height, bytes)``. The designer's
+    ``renderer.js`` must draw exactly these pixels (``tests/test_designer_js.py``)."""
+    canvas = _render(screen, grey, show_row0)
+    return canvas.width, canvas.height, bytes(canvas.rgb)
+
+
+def _render(screen: Screen, grey: bool, show_row0: bool) -> _Canvas:
     colours = palette(grey)
     first = STATUS_ROW if show_row0 else FIRST_ROW
     rows = LAST_ROW - first + 1
@@ -231,9 +248,4 @@ def render_png(
                     if line[px0 + x]:
                         canvas.set(x0 + x, y0 + y, colours[fg])
 
-    png = encode_png(canvas.width * scale, canvas.height * scale, canvas.scaled(scale))
-    if path is not None:
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(png)
-    return png
+    return canvas

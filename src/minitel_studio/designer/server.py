@@ -1,0 +1,385 @@
+"""The designer's web server: static files, the page API, the Virtual Minitel and the sender.
+
+Everything listens on 127.0.0.1 only. The browser holds the page being edited; the server
+validates, saves, compiles and sends it. Routes:
+
+- ``GET /``, ``/static/...``: the editor (plain ES modules, no build step).
+- ``GET /api/version``, ``/api/spec``, ``/api/status``.
+- ``GET /api/pages``, ``GET|PUT /api/pages/{name}``: the pages folder.
+- ``POST /api/validate``, ``/api/compile``, ``/api/export.vdt``: a page in the body.
+- ``POST /api/emulator/send`` and ``GET /api/emulator/stream`` (server-sent events): the
+  Virtual Minitel. The server feeds the compiled bytes to an emulator at the real 1200-baud pace
+  (120 bytes/s) and streams the screen as it changes.
+- ``POST /api/minitel/send``, ``/api/minitel/hangup``: the real Minitel through the USB card.
+"""
+
+import asyncio
+import base64
+import datetime
+import json
+import logging
+import re
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from aiohttp import web
+
+from minitel_studio.demo import demo_page
+from minitel_studio.designer.spec import editor_spec
+from minitel_studio.emulator.interpreter import Interpreter
+from minitel_studio.page.compiler import BYTES_PER_SECOND_1200, compile_page
+from minitel_studio.page.io import (
+    SUFFIX,
+    PageFormatError,
+    grid_layers,
+    page_from_dict,
+    page_to_dict,
+    save,
+)
+from minitel_studio.page.model import Page
+from minitel_studio.transport.audio_out import Sender, State
+from minitel_studio.transport.devices import AudioUnavailable
+
+log = logging.getLogger("minitel_studio.designer")
+
+STATIC = Path(__file__).parent / "static"
+HOST = "127.0.0.1"
+DEFAULT_PORT = 8370
+FRAMES_PER_SECOND = 10  # Virtual Minitel updates while a page is arriving
+KEEPALIVE_S = 15.0
+PAGE_NAME = re.compile(r"^[\w][\w .()\-]{0,63}$")  # letters (any script), digits, space . ( ) -
+MAX_BODY = 4 * 1024 * 1024
+
+
+def default_pages_dir() -> Path:
+    """``~/Documents/Minitel Studio/pages`` on macOS and Windows: outside the app folder, which
+    the Mac launcher replaces on every update."""
+    return Path.home() / "Documents" / "Minitel Studio" / "pages"
+
+
+def build_test_card(version: str, today: datetime.date | None = None) -> bytes:
+    """The Phase 1 showcase page with the app version and the date drawn in."""
+    today = today or datetime.date.today()
+    return demo_page(subtitle=f"test card {version}", footer=f"Minitel Studio {today.isoformat()}")
+
+
+class PageNameError(ValueError):
+    pass
+
+
+def page_path(pages_dir: Path, name: str) -> Path:
+    name = name.strip()
+    if not PAGE_NAME.match(name):
+        raise PageNameError(
+            "A page name is 1 to 64 letters, digits, spaces, dots, dashes or brackets, "
+            "and starts with a letter or digit."
+        )
+    return pages_dir / f"{name}{SUFFIX}"
+
+
+class VirtualMinitel:
+    """An emulated Minitel fed at 1200-baud pace, with any number of SSE watchers."""
+
+    def __init__(self, bytes_per_second: float = BYTES_PER_SECOND_1200) -> None:
+        self.interpreter = Interpreter()
+        self.bytes_per_second = bytes_per_second
+        self.watchers: set[asyncio.Queue] = set()
+        self.task: asyncio.Task | None = None
+        self.progress = 1.0
+
+    def frame(self) -> dict[str, Any]:
+        screen = self.interpreter.screen
+        return {"layers": grid_layers(screen.grid), "reveal": screen.reveal,
+                "progress": self.progress}
+
+    def broadcast(self) -> None:
+        frame = self.frame()
+        for queue in self.watchers:
+            if queue.full():  # a slow browser only needs the newest screen
+                queue.get_nowait()
+            queue.put_nowait(frame)
+
+    def play(self, data: bytes) -> None:
+        if self.task is not None and not self.task.done():
+            self.task.cancel()
+        self.task = asyncio.get_running_loop().create_task(self._play(data))
+
+    async def _play(self, data: bytes) -> None:
+        per_frame = max(1, round(self.bytes_per_second / FRAMES_PER_SECOND))
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        for i in range(0, len(data), per_frame):
+            self.interpreter.feed(data[i : i + per_frame])
+            self.progress = min(1.0, (i + per_frame) / len(data))
+            self.broadcast()
+            # Pace by the clock, so slow frames do not make the whole page slower.
+            due = start + (i + per_frame) / self.bytes_per_second
+            await asyncio.sleep(max(0.0, due - loop.time()))
+        self.progress = 1.0
+        self.broadcast()
+
+
+class Designer:
+    def __init__(
+        self,
+        pages_dir: Path,
+        sender: Sender,
+        version: str,
+    ) -> None:
+        self.pages_dir = pages_dir
+        self.sender = sender
+        self.version = version
+        self.virtual = VirtualMinitel()
+        self.device_name: str | None = None
+        self.device_warning: str | None = None
+        self.device_error: str | None = None
+        self.last_ticket = 0
+        self.last_state = State.IDLE
+        self.spec = editor_spec(version)
+
+    # --- app ---------------------------------------------------------------------------------
+
+    def app(self) -> web.Application:
+        app = web.Application(client_max_size=MAX_BODY, middlewares=[no_cache])
+        app.add_routes([
+            web.get("/", self.index),
+            web.get("/api/version", self.get_version),
+            web.get("/api/spec", self.get_spec),
+            web.get("/api/status", self.get_status),
+            web.get("/api/pages", self.list_pages),
+            web.get("/api/pages/{name}", self.get_page),
+            web.put("/api/pages/{name}", self.put_page),
+            web.post("/api/validate", self.validate),
+            web.post("/api/compile", self.compile),
+            web.post("/api/export.vdt", self.export_vdt),
+            web.post("/api/emulator/send", self.emulator_send),
+            web.get("/api/emulator/stream", self.emulator_stream),
+            web.post("/api/minitel/send", self.minitel_send),
+            web.post("/api/minitel/hangup", self.minitel_hangup),
+        ])
+        app.router.add_static("/static/", STATIC)
+        app.on_startup.append(self._startup)
+        app.on_shutdown.append(self._shutdown)
+        return app
+
+    async def _startup(self, app: web.Application) -> None:
+        self.pages_dir.mkdir(parents=True, exist_ok=True)
+        await self.refresh_device()
+
+    async def _shutdown(self, app: web.Application) -> None:
+        for queue in list(self.virtual.watchers):
+            queue.put_nowait(None)  # ends each SSE response
+        self.sender.hangup()
+
+    async def refresh_device(self) -> None:
+        loop = asyncio.get_running_loop()
+        try:
+            choice = await loop.run_in_executor(None, self.sender.choose_device)
+        except AudioUnavailable as e:
+            self.device_name, self.device_warning, self.device_error = None, None, str(e)
+            log.warning("Audio output: none. %s", e)
+            return
+        self.device_name, self.device_warning, self.device_error = choice.name(), choice.warning, None
+        log.info("Audio output: %s (%s)", choice.name(), choice.why)
+        if choice.warning:
+            log.warning("%s", choice.warning)
+
+    # --- simple GETs -------------------------------------------------------------------------
+
+    async def index(self, request: web.Request) -> web.StreamResponse:
+        return web.FileResponse(STATIC / "index.html")
+
+    async def get_version(self, request: web.Request) -> web.Response:
+        return web.json_response({"version": self.version})
+
+    async def get_spec(self, request: web.Request) -> web.Response:
+        return web.json_response(self.spec)
+
+    async def get_status(self, request: web.Request) -> web.Response:
+        state = self.sender.state
+        if state != self.last_state:
+            log.info("Minitel link: %s", state)
+            self.last_state = state
+        return web.json_response({
+            "version": self.version,
+            "device": self.device_name,
+            "deviceWarning": self.device_warning,
+            "deviceError": self.device_error,
+            "state": str(state),
+            "secondsLeft": round(self.sender.seconds_left(self.last_ticket), 1),
+            "underflows": self.sender.underflows,
+            "pagesDir": str(self.pages_dir),
+        })
+
+    # --- pages -------------------------------------------------------------------------------
+
+    async def list_pages(self, request: web.Request) -> web.Response:
+        pages = []
+        if self.pages_dir.is_dir():
+            for path in sorted(self.pages_dir.glob(f"*{SUFFIX}"), key=lambda p: p.name.lower()):
+                pages.append({
+                    "name": path.name[: -len(SUFFIX)],
+                    "modified": path.stat().st_mtime,
+                })
+        return web.json_response({"pages": pages, "folder": str(self.pages_dir)})
+
+    async def get_page(self, request: web.Request) -> web.Response:
+        try:
+            path = page_path(self.pages_dir, request.match_info["name"])
+            page = page_from_dict(json.loads(path.read_text(encoding="utf-8")))
+        except PageNameError as e:
+            return error(400, str(e))
+        except FileNotFoundError:
+            return error(404, f"There is no page called {request.match_info['name']!r}.")
+        except (OSError, ValueError) as e:  # PageFormatError and JSON errors are ValueErrors
+            return error(400, f"That page file cannot be read: {e}")
+        return web.json_response(page_to_dict(page))
+
+    async def put_page(self, request: web.Request) -> web.Response:
+        try:
+            path = page_path(self.pages_dir, request.match_info["name"])
+            page = await read_page(request)
+        except (PageNameError, PageFormatError) as e:
+            return error(400, str(e))
+        page.name = path.name[: -len(SUFFIX)]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        save(page, path)
+        log.info("Saved %s", path)
+        return web.json_response({"name": page.name, "path": str(path)})
+
+    async def validate(self, request: web.Request) -> web.Response:
+        try:
+            page = await read_page(request)
+        except PageFormatError as e:
+            return error(400, str(e))
+        return web.json_response(page_to_dict(page))
+
+    async def compile(self, request: web.Request) -> web.Response:
+        try:
+            page = await read_page(request)
+        except PageFormatError as e:
+            return error(400, str(e))
+        result = compile_page(page)
+        return web.json_response({
+            "size": result.size,
+            "seconds": round(result.seconds_at_1200, 1),
+            "warnings": [
+                {"row": w.row, "col": w.col, "message": w.message} for w in result.warnings
+            ],
+            "data": base64.b64encode(result.data).decode("ascii"),
+        })
+
+    async def export_vdt(self, request: web.Request) -> web.Response:
+        try:
+            page = await read_page(request)
+        except PageFormatError as e:
+            return error(400, str(e))
+        name = page.name if PAGE_NAME.match(page.name) else "page"
+        return web.Response(
+            body=compile_page(page).data,
+            content_type="application/octet-stream",
+            headers={"Content-Disposition": f'attachment; filename="{name}.vdt"'},
+        )
+
+    # --- sending -----------------------------------------------------------------------------
+
+    async def _bytes_to_send(self, request: web.Request) -> tuple[bytes, str]:
+        body = await read_json(request)
+        if body.get("testcard"):
+            return build_test_card(self.version), "test card"
+        page = page_from_dict(body.get("page"))
+        return compile_page(page).data, repr(page.name)
+
+    async def emulator_send(self, request: web.Request) -> web.Response:
+        try:
+            data, what = await self._bytes_to_send(request)
+        except PageFormatError as e:
+            return error(400, str(e))
+        self.virtual.play(data)
+        seconds = len(data) / BYTES_PER_SECOND_1200
+        log.info("Virtual Minitel: %s, %d bytes, %.1f s", what, len(data), seconds)
+        return web.json_response({"size": len(data), "seconds": round(seconds, 1)})
+
+    async def emulator_stream(self, request: web.Request) -> web.StreamResponse:
+        response = web.StreamResponse(headers={
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        })
+        await response.prepare(request)
+        queue: asyncio.Queue = asyncio.Queue(maxsize=1)
+        queue.put_nowait(self.virtual.frame())
+        self.virtual.watchers.add(queue)
+        try:
+            while True:
+                try:
+                    frame = await asyncio.wait_for(queue.get(), KEEPALIVE_S)
+                except TimeoutError:
+                    await response.write(b": keep-alive\n\n")
+                    continue
+                if frame is None:
+                    break
+                await response.write(f"data: {json.dumps(frame)}\n\n".encode())
+        except ConnectionResetError:
+            pass  # the browser went away
+        finally:
+            self.virtual.watchers.discard(queue)
+        return response
+
+    async def minitel_send(self, request: web.Request) -> web.Response:
+        try:
+            data, what = await self._bytes_to_send(request)
+        except PageFormatError as e:
+            return error(400, str(e))
+        was = self.sender.state
+        loop = asyncio.get_running_loop()
+        try:
+            self.last_ticket = await loop.run_in_executor(None, self.sender.send, data)
+        except AudioUnavailable as e:
+            log.error("Send to Minitel failed: %s", e)
+            await self.refresh_device()
+            return error(503, str(e))
+        if was is State.IDLE:
+            await self.refresh_device()
+        seconds = self.sender.seconds_left(self.last_ticket)
+        log.info("Minitel: sending %s, %d bytes, about %.0f s, to %s",
+                 what, len(data), seconds, self.sender.name())
+        return web.json_response({
+            "size": len(data),
+            "seconds": round(seconds, 1),
+            "state": str(self.sender.state),
+            "device": self.device_name,
+        })
+
+    async def minitel_hangup(self, request: web.Request) -> web.Response:
+        self.sender.hangup()
+        log.info("Minitel: hung up")
+        return web.json_response({"state": str(self.sender.state)})
+
+
+@web.middleware
+async def no_cache(request: web.Request, handler: Callable) -> web.StreamResponse:
+    """The launcher updates the app on every start: never let the browser use old files."""
+    response = await handler(request)
+    if not response.prepared:
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
+
+
+def error(status: int, message: str) -> web.Response:
+    return web.json_response({"error": message}, status=status)
+
+
+async def read_json(request: web.Request) -> dict:
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        raise PageFormatError(f"The request is not valid JSON: {e}") from None
+    if not isinstance(body, dict):
+        raise PageFormatError("The request must be a JSON object.")
+    return body
+
+
+async def read_page(request: web.Request) -> Page:
+    return page_from_dict(await read_json(request))

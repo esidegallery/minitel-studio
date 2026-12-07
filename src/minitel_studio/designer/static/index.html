@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Minitel Studio</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" src="/static/js/editor.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <span class="brand">Minitel Studio</span>
+    <input id="page-name" value="untitled" aria-label="Page name" spellcheck="false" autocomplete="off">
+    <button id="btn-new" title="Start a new, empty page">New</button>
+    <button id="btn-save" title="Save to the pages folder (Ctrl/Cmd+S)">Save</button>
+    <select id="load-select" aria-label="Load a page" title="Load a page from the pages folder">
+      <option value="">Load…</option>
+    </select>
+    <span class="sep"></span>
+    <button id="btn-download" title="Download this page as a .mtp.json file">Download</button>
+    <button id="btn-upload" title="Open a .mtp.json file from your computer">Upload</button>
+    <input type="file" id="upload-input" accept=".json,application/json" hidden>
+    <button id="btn-export" title="Download the compiled Videotex bytes (.vdt)">Export .vdt</button>
+    <span class="spacer"></span>
+    <button id="btn-emulator" title="Show this page on the Virtual Minitel, at real speed">Send to emulator</button>
+    <button id="btn-minitel" class="primary" title="Send this page to the real Minitel through the USB sound card">Send to Minitel</button>
+    <button id="btn-hangup" title="Stop the carrier: the Minitel goes back to F">Hang up</button>
+    <button id="btn-testcard" title="Send the test card to the Minitel and the Virtual Minitel">Send test card</button>
+  </header>
+
+  <main>
+    <nav class="tools" id="tools" aria-label="Tools">
+      <button data-tool="text" title="Text: click to place the caret, then type"><b>T</b><span>Text</span></button>
+      <button data-tool="brush" title="Mosaic brush: left button draws, right button or Alt erases"><b>▚</b><span>Mosaic brush</span></button>
+      <button data-tool="eraser" title="Eraser: click or drag to clear cells"><b>⌫</b><span>Eraser</span></button>
+      <button data-tool="eyedropper" title="Eyedropper: click a cell to copy its colours and attributes"><b>◉</b><span>Eyedropper</span></button>
+      <hr>
+      <button id="btn-undo" title="Undo (Ctrl/Cmd+Z)"><b>↶</b><span>Undo</span></button>
+      <button id="btn-redo" title="Redo (Ctrl/Cmd+Shift+Z or Ctrl+Y)"><b>↷</b><span>Redo</span></button>
+    </nav>
+
+    <section class="stage">
+      <div class="viewbar">
+        <label>Zoom
+          <select id="zoom">
+            <option value="1">1×</option>
+            <option value="2" selected>2×</option>
+            <option value="3">3×</option>
+            <option value="4">4×</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="grid"> Grid</label>
+        <label title="The Minitel 1 shows colours as grey levels"><input type="checkbox" id="greyscale" checked> Greyscale</label>
+        <span id="hover" class="hover"></span>
+      </div>
+      <div class="canvas-wrap" id="canvas-wrap" tabindex="0">
+        <canvas id="canvas" aria-label="Page canvas"></canvas>
+      </div>
+      <p class="hint" id="tool-hint"></p>
+    </section>
+
+    <aside class="side">
+      <h3>Foreground</h3>
+      <div class="swatches" id="fg-swatches"></div>
+      <h3>Background</h3>
+      <div class="swatches" id="bg-swatches"></div>
+      <h3>Attributes</h3>
+      <div class="toggles">
+        <label><input type="checkbox" id="attr-blink"> Blink</label>
+        <label><input type="checkbox" id="attr-inverse"> Inverse</label>
+        <label><input type="checkbox" id="attr-dh"> Double height</label>
+        <label><input type="checkbox" id="attr-dw"> Double width</label>
+        <label title="Mosaics with gaps between their blocks"><input type="checkbox" id="attr-separated"> Separated mosaics</label>
+      </div>
+      <h3>Mosaics <small>click to type at the caret</small></h3>
+      <div class="glyphs" id="mosaics"></div>
+      <h3>Characters <small>click to type at the caret</small></h3>
+      <div class="glyphs" id="chars"></div>
+    </aside>
+  </main>
+
+  <div id="vm" class="vm" hidden>
+    <div class="vm-title">
+      <span>Virtual Minitel</span>
+      <progress id="vm-progress" max="1" value="1"></progress>
+      <button id="vm-close" title="Hide the Virtual Minitel" aria-label="Close">×</button>
+    </div>
+    <canvas id="vm-canvas"></canvas>
+  </div>
+
+  <div id="warnings" class="popover" hidden></div>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h2 id="modal-title"></h2>
+      <div id="modal-body"></div>
+      <div class="modal-buttons">
+        <button id="modal-cancel">Cancel</button>
+        <button id="modal-ok" class="primary">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <footer class="status">
+    <span id="st-size">–</span>
+    <button id="st-warnings" class="link" hidden></button>
+    <span class="spacer"></span>
+    <span id="st-device" title="Audio output used for Send to Minitel">Audio: …</span>
+    <span id="st-state">Minitel: idle</span>
+    <span id="st-version"></span>
+  </footer>
+</body>
+</html>

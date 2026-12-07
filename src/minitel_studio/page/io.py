@@ -76,12 +76,19 @@ def is_text_char(ch: str) -> bool:
 # --- saving --------------------------------------------------------------------------------------
 
 
-def page_to_dict(page: Page) -> dict[str, Any]:
+def grid_layers(rows: list[list[Cell]]) -> dict[str, list[str]]:
+    """Rows of cells as layers: one string per row in each layer. Also used to stream emulator
+    screens to the designer, so the browser reads one format."""
     layers: dict[str, list[str]] = {name: [] for name in LAYERS}
-    for row in page.grid:
+    for row in rows:
         columns = list(zip(*(_layer_chars(cell) for cell in row), strict=True))
         for name, chars in zip(LAYERS, columns, strict=True):
             layers[name].append("".join(chars))
+    return layers
+
+
+def page_to_dict(page: Page) -> dict[str, Any]:
+    layers = grid_layers(page.grid)
     return {
         "format": FORMAT,
         "version": VERSION,
