@@ -334,6 +334,24 @@ runs compile → modulate → play (or `mts wav` and play in any player).
 Phases 1 and 2 are independent and can run in either order. Phase 2 reaches real hardware
 fastest, but it needs Phase 1's builder to make test pages, so the plan runs them in order.
 
+### Roadmap from 2026-12-07: the MVP editor first
+
+Phases 0 and 1 are done. The table above is kept for reference; the order is now:
+
+1. **MVP (branch `mvp-editor`):** a send-only path that a non-developer can use on a Mac.
+   - page model, `.mtp.json` and a simple, correct compiler (correctness over size);
+   - send-only modem: modulator, preamble and an audio-output `Sender` that holds the carrier;
+   - the editor: text, mosaic brush, eraser and eyedropper tools, undo, save/load, "Send to
+     emulator" (a Virtual Minitel paced at 1200 baud) and "Send to Minitel";
+   - a one-command Mac install with auto-update (`install/mac/install.sh`, `docs/MAC-SETUP.md`).
+   Hardware checkpoint: **pages drawn in the editor appear on the Minitel** (photos from the Mac).
+2. **Deferred** until after the MVP, in roughly this order:
+   - the receive modem (75-baud demodulator) and the live two-way link (`mts term`, `mts probe`);
+   - the server and service scripting (Phase 5);
+   - the regions / input-field UI;
+   - the shape, fill and selection tools;
+   - compiler size optimisation (attribute diffing, cheaper US jumps).
+
 ## 10. Risks and open questions
 
 | Risk | Mitigation |

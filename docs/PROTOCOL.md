@@ -10,6 +10,7 @@ confidence tag. If code and this file disagree, fix one of them and log why in
 | **[H]** | From the hxc2001 Minitel audio page, https://hxc2001.free.fr/minitel/ |
 | **[C]** | Common practice in existing open-source Minitel code (pynitel, miedit, the Rust `minitel` crate). Believed correct; cross-check before relying on it. |
 | **[D]** | Must be verified on Tim's device. Record results in `docs/HARDWARE.md`. |
+| **[V]** | Verified on Tim's hardware (the session is logged in `docs/HARDWARE.md`). |
 
 **Target device:** Minitel 1 Telic Alcatel with the ABCD (alphabetical) keyboard. This is
 an *early* Minitel 1 that predates the 1B described by STUM1B. Basic Videotex (Teletel /
@@ -31,20 +32,27 @@ lists this exact model as working with a direct audio connection, with no line p
 | Direction | Baud | Mark = bit 1 | Space = bit 0 |
 |-----------|------|--------------|---------------|
 | Server → Minitel ("down") | 1200 | 1300 Hz | 2100 Hz |
-| Minitel → Server ("up") | 75 | 390 Hz | 450 Hz |
+| Minitel → Server ("up") | 75 | 390 Hz | 450 Hz [V] |
 
 Sources: [H], and [S], which gives the 75-baud carrier as 420 Hz with bit 0 at 450 Hz and bit 1 at 390 Hz.
 STUM1B also describes a reversed state (Minitel sends at 1200, receives at 75). It is not used here.
 
+The 75-baud channel is **verified [V]** (2026-12-03): a 48 kHz recording of Tim's Minitel shows a
+continuous 390 Hz carrier and decodes with zero parity errors (`tests/fixtures/README.md`).
+
 - An idle line sits on **mark**, a continuous carrier.
+- **Carrier continuity [V]:** any break in our carrier, even a short one at a join where a tone
+  was appended, makes the Minitel drop back to **F** (disconnected). Once connected, the sender
+  must never stop or zero-fill its output until it means to hang up.
 - Modulation must be **phase-continuous**: one oscillator that changes frequency, never restarting phase. This avoids spurious tones [H].
 - Bit times at 48 kHz: 1200 baud = 40 samples; 75 baud = 640 samples. At 44.1 kHz these are not integers, so use a fractional bit clock.
 - Tone separation on the 75-baud channel is only 60 Hz (modulation index about 0.8). A demodulator needs roughly one bit period (13.3 ms) of integration to separate the tones. Use I/Q mixing at the 420 Hz centre plus a phase discriminator, or per-tone matched filters over one bit. A plain short FFT will not resolve them.
 - A reference implementation uses a non-coherent demodulator that compares energy at the mark and space frequencies after a low-pass FIR [H].
 
-## 3. Character framing
+## 3. Character framing [V]
 
-- 1 start bit (0), 7 data bits (LSB first), **even parity**, 1 stop bit (1). This is "7E1" [H].
+- 1 start bit (0), 7 data bits (LSB first), **even parity**, 1 stop bit (1). This is "7E1" [H]. Verified on the
+  75-baud channel with Tim's recording, zero parity errors [V].
 - Implementation trick: 7E1 on the wire is identical to 8N1 with bit 7 set to the even-parity bit of bits 0–6. Strip bit 7 on receive after checking parity.
 - On a parity or framing error, STUM1B says the terminal substitutes SUB (0x1A), which it displays as an error symbol [S]. Our receiver should log the error and drop or flag the byte.
 - Throughput: about **120 bytes/s down** and **7.5 bytes/s up**. A busy full-screen page of 1–2 KB takes 8–16 s, so compiler output size matters.
@@ -234,7 +242,7 @@ Accents are **non-spacing**: `SS2 <accent> <letter>`. For example, é = `19 42 6
 
 Availability on an early Minitel 1 is **[D]**. The capability probe page (Phase 3) tests it.
 
-## 13. Keyboard → server [S]
+## 13. Keyboard → server [S, V]
 
 - Printable keys arrive as single 7-bit bytes, upper case by default.
 - **Function keys** arrive as `SEP (0x13)` followed by:
@@ -246,6 +254,10 @@ Availability on an early Minitel 1 is **[D]**. The capability probe page (Phase 
 | Répétition (Repeat) | 43 | | Correction | 47 |
 | Guide | 44 | | Suite (Next) | 48 |
 | Connexion/Fin | 49 | | | |
+
+Verified on Tim's Minitel [V]: the eight function keys arrive as `13 41` … `13 48` in this order,
+and **Connexion/Fin sends `SEP 49` (`13 49`)** as the line drops. Letters and digits arrive as
+single bytes (`41 42 43 31 32 33`). The space key is untested.
 
 - Accented characters typed by the user arrive as SS2 sequences.
 - The parser must handle sequences split across reads, since at 75 baud a key sequence arrives over 25+ ms.

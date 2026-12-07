@@ -303,3 +303,15 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 - **Decision:** text output reconfigures stdout to UTF-8.
 - **Why:** on Windows, Python 3.14 encodes a redirected stdout in the ANSI code page, so
   `mts render page.vdt --text > out.txt` failed on the mosaic sextants. A subprocess test covers it.
+
+## 2026-12-07: Roadmap: an MVP editor with send-only audio first
+- **Decision:** before the receive modem, the live link and the server, build the smallest thing
+  that puts pages drawn by hand onto the Minitel: page model and compiler, a send-only modem and
+  audio sender, the browser editor, and a one-command Mac install. The deferred list is in
+  ARCHITECTURE.md §9 ("Roadmap from 2026-12-07").
+- **Why:** the one-way path is proven on the hardware (the hxc WAVs display on both machines), the
+  Minitel is with a collaborator who can only send photos, and Tim can only test the emulator. A
+  usable editor with "Send to Minitel" gives both of them something real to try now, while the
+  two-way link needs more hardware iteration.
+- **Trade-offs:** the compiler aims for correctness over size (pages are larger and slower to send
+  than they need to be), and the editor has no regions, shapes or selection yet.
