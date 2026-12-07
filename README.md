@@ -12,8 +12,9 @@ you develop without the hardware. It runs on Windows 11 and macOS.
 - [docs/HARDWARE.md](docs/HARDWARE.md): setup checklists and what has been verified on the device
 - [docs/DECISIONS.md](docs/DECISIONS.md): why things are the way they are
 
-**Status: Phase 0 (bootstrap).** `mts devices` and `mts config` work. The other commands are
-registered but print "not implemented yet (phase N)" until their phase lands.
+**Status: Phase 1 (Videotex and emulator).** `mts devices`, `mts config`, `mts render` and
+`mts demo` work. The other commands are registered but print "not implemented yet (phase N)"
+until their phase lands.
 
 ## Windows 11 setup
 
@@ -126,6 +127,27 @@ keeps its own.
    Use `mts --config other.toml config` to try a different file.
 
 The audio settings are first used by `mts play` (Phase 2) and the live link (Phase 3).
+
+## Try the emulator
+
+`mts demo` draws a showcase page (text, the 8 grey levels, all mosaics, accents, sizes and
+attributes) as the Minitel 1 would show it. `mts render` does the same for any `.vdt` file (a raw
+Videotex byte stream).
+
+Windows (PowerShell):
+```powershell
+mts demo -o out\demo.png ; Invoke-Item out\demo.png
+mts render tests\data\delimiters.vdt -o out\delimiters.png ; Invoke-Item out\delimiters.png
+mts render tests\data\mosaics.vdt --text       # print it as text instead
+```
+macOS (Terminal):
+```bash
+mts demo -o out/demo.png && open out/demo.png
+mts render tests/data/delimiters.vdt -o out/delimiters.png && open out/delimiters.png
+mts render tests/data/mosaics.vdt --text
+```
+Add `--colour` for colours instead of the Minitel 1's greys, `--row0` to include the status row,
+and `--scale N` for the image size. Ready-made images are in [docs/screenshots/](docs/screenshots/).
 
 ## Running the tests
 

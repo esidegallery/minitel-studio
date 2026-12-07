@@ -10,7 +10,6 @@ from minitel_studio import cli
 
 # Commands that later phases implement, with the phase that implements them.
 STUBS = {
-    "render": (1, ["page.vdt"]),
     "wav": (2, ["page.vdt", "-o", "out.wav"]),
     "play": (2, ["page.vdt"]),
     "decode": (2, ["in.wav", "--baud", "75"]),
@@ -23,7 +22,7 @@ STUBS = {
     "virtual": (5, []),
     "designer": (6, ["--port", "8371"]),
 }
-IMPLEMENTED = {"devices", "config"}
+IMPLEMENTED = {"devices", "config", "render", "demo"}
 
 
 def subcommands() -> set[str]:
@@ -121,3 +120,67 @@ def test_devices_command_never_tracebacks(capsys: pytest.CaptureFixture[str]) ->
     else:
         assert code == cli.EXIT_FAILURE
         assert captured.err.startswith("mts devices: ")
+
+
+# --- render and demo (phase 1) ------------------------------------------------------------------
+
+
+def _vdt(tmp_path: Path, data: bytes = b"\x0cHello \x0e\x7f") -> Path:
+    page = tmp_path / "page.vdt"
+    page.write_bytes(data)
+    return page
+
+
+def test_render_writes_png_next_to_page(tmp_path: Path) -> None:
+    page = _vdt(tmp_path)
+    assert cli.main(["render", str(page)]) == cli.EXIT_OK
+    assert (tmp_path / "page.png").read_bytes().startswith(b"\x89PNG")
+
+
+def test_render_to_output_with_options(tmp_path: Path) -> None:
+    page = _vdt(tmp_path)
+    out = tmp_path / "sub" / "x.png"
+    assert cli.main(["render", str(page), "-o", str(out), "--colour", "--scale", "1", "--row0"]) == 0
+    from minitel_studio.emulator.png import decode_png_rgb
+
+    assert decode_png_rgb(out.read_bytes())[:2] == (320, 250)
+
+
+def test_render_text_only(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    page = _vdt(tmp_path)
+    assert cli.main(["render", str(page), "--text"]) == cli.EXIT_OK
+    assert capsys.readouterr().out.startswith("Hello \u2588")
+    assert not (tmp_path / "page.png").exists()
+
+
+def test_render_reports_warnings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    page = _vdt(tmp_path, b"\x1b\x30A")
+    assert cli.main(["render", str(page), "--text"]) == cli.EXIT_OK
+    assert "unknown ESC sequence" in capsys.readouterr().err
+
+
+def test_render_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["render", str(tmp_path / "missing.vdt")]) == cli.EXIT_FAILURE
+    assert "cannot read" in capsys.readouterr().err
+    assert cli.main(["render", str(tmp_path / "p.mtp.json")]) == cli.EXIT_FAILURE
+    assert "phase 4" in capsys.readouterr().err
+
+
+def test_render_text_survives_a_redirected_stdout(tmp_path: Path) -> None:
+    """On Windows a piped stdout is not UTF-8 by default; sextants must still print."""
+    page = _vdt(tmp_path)
+    result = subprocess.run(
+        [sys.executable, "-m", "minitel_studio", "render", str(page), "--text"],
+        capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.decode("utf-8").startswith("Hello \u2588")
+
+
+def test_demo(tmp_path: Path) -> None:
+    out, vdt = tmp_path / "demo.png", tmp_path / "demo.vdt"
+    assert cli.main(["demo", "-o", str(out), "--vdt", str(vdt)]) == cli.EXIT_OK
+    assert out.read_bytes().startswith(b"\x89PNG")
+    from minitel_studio.demo import demo_page
+
+    assert vdt.read_bytes() == demo_page()
