@@ -11,6 +11,7 @@ without audio hardware.
 
 import argparse
 import sys
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -29,18 +30,38 @@ Handler = Callable[[argparse.Namespace], int]
 def cmd_devices(args: argparse.Namespace) -> int:
     from minitel_studio.transport.devices import (
         AudioUnavailable,
+        choose_output,
         format_devices,
         load_sounddevice,
         query_devices,
     )
 
+    config = _config(args, "devices")
+    if config is None:
+        return EXIT_FAILURE
     try:
         snapshot = query_devices(load_sounddevice())
     except AudioUnavailable as e:
         print(f"mts devices: {e}", file=sys.stderr)
         return EXIT_FAILURE
-    print(format_devices(snapshot), end="")
+    chosen, error = None, None
+    try:
+        chosen = choose_output(snapshot, config.audio.device_out, config.audio.host_api)
+    except AudioUnavailable as e:
+        error = str(e)
+    print(format_devices(snapshot, chosen=chosen, chosen_error=error), end="")
     return EXIT_OK
+
+
+def _config(args: argparse.Namespace, command: str):
+    """The loaded configuration, or None after printing why it could not be loaded."""
+    from minitel_studio.config import ConfigError, load_config
+
+    try:
+        return load_config(args.config)
+    except ConfigError as e:
+        print(f"mts {command}: {e}", file=sys.stderr)
+        return None
 
 
 def cmd_config(args: argparse.Namespace) -> int:
@@ -141,6 +162,100 @@ def cmd_compile(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+WAV_TAIL_S = 2.0  # mark carrier after the page in an exported WAV, so the last byte settles
+
+
+def cmd_wav(args: argparse.Namespace) -> int:
+    from minitel_studio.modem.modulator import Modulator
+    from minitel_studio.modem.preamble import queue_preamble
+    from minitel_studio.modem.wavio import write_wav
+
+    config = _config(args, "wav")
+    if config is None:
+        return EXIT_FAILURE
+    page: Path = args.page
+    try:
+        data, warnings = page_bytes(page)
+    except PageError as e:
+        print(f"mts wav: {e}", file=sys.stderr)
+        return EXIT_FAILURE
+    for warning in warnings:
+        print(f"mts wav: warning: {warning}", file=sys.stderr)
+    rate = config.audio.sample_rate
+    modulator = Modulator(rate, config.audio.output_level_dbfs)
+    queue_preamble(modulator, config.modem)
+    modulator.queue_bytes(data)
+    modulator.queue_mark(WAV_TAIL_S)
+    samples = modulator.render_all()
+    output = args.output or page.parent / (_stem(page) + ".wav")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    write_wav(output, samples, rate)
+    print(
+        f"wrote {output}: {len(data)} bytes of page, {samples.size / rate:.1f} s at {rate} Hz",
+        file=sys.stderr,
+    )
+    return EXIT_OK
+
+
+def cmd_send(args: argparse.Namespace) -> int:
+    from minitel_studio.modem.preamble import preamble_seconds
+    from minitel_studio.page.compiler import BYTES_PER_SECOND_1200
+    from minitel_studio.transport.audio_out import Sender, State
+    from minitel_studio.transport.devices import AudioUnavailable
+
+    config = _config(args, "send")
+    if config is None:
+        return EXIT_FAILURE
+    page: Path = args.page
+    try:
+        data, warnings = page_bytes(page)
+    except PageError as e:
+        print(f"mts send: {e}", file=sys.stderr)
+        return EXIT_FAILURE
+    for warning in warnings:
+        print(f"mts send: warning: {warning}", file=sys.stderr)
+    sender = Sender(config.audio, config.modem)
+    try:
+        choice = sender.choose_device()
+        print(f"Output device: {choice.name()}")
+        if choice.warning:
+            print(f"Warning: {choice.warning}")
+        seconds = preamble_seconds(config.modem) + len(data) / BYTES_PER_SECOND_1200
+        print(f"Sending {page.name}: {len(data)} bytes, about {seconds:.0f} s. Ctrl+C stops.")
+        ticket = sender.send(data)
+        if not sender.wait_sent(ticket):
+            print("mts send: the audio stream stopped early", file=sys.stderr)
+            return EXIT_FAILURE
+        print("Sent.")
+        if args.hold:
+            print("Holding the carrier so the Minitel stays connected. Ctrl+C hangs up.")
+            while sender.state is not State.IDLE:
+                time.sleep(0.2)
+    except AudioUnavailable as e:
+        print(f"mts send: {e}", file=sys.stderr)
+        return EXIT_FAILURE
+    except KeyboardInterrupt:
+        print("Hung up.")
+    finally:
+        sender.hangup()
+    if sender.underflows:
+        print(f"Warning: {sender.underflows} audio underflows (gaps in the carrier).")
+    return EXIT_OK
+
+
+def cmd_analyse(args: argparse.Namespace) -> int:
+    from minitel_studio.modem.analysis import analyse, format_summary
+    from minitel_studio.modem.wavio import WavError, read_wav
+
+    try:
+        samples, rate = read_wav(args.wav)
+    except (OSError, WavError) as e:
+        print(f"mts analyse: {e}", file=sys.stderr)
+        return EXIT_FAILURE
+    print(format_summary(analyse(samples, rate)), end="")
+    return EXIT_OK
+
+
 def cmd_demo(args: argparse.Namespace) -> int:
     from minitel_studio.demo import demo_page
     from minitel_studio.emulator.interpreter import emulate
@@ -201,15 +316,20 @@ def build_parser() -> argparse.ArgumentParser:
     add("config", cmd_config, "show the effective configuration and where it was loaded from")
 
     # Phase 2: modem and WAV
-    p = add("wav", _stub("wav", 2), "page (.mtp.json or .vdt) to WAV, with the answer preamble")
+    p = add("wav", cmd_wav, "page (.mtp.json or .vdt) to WAV, with the answer preamble")
     p.add_argument("page", type=Path, help="page file (.mtp.json or .vdt)")
-    p.add_argument("-o", "--output", type=Path, metavar="WAV", help="output WAV file")
-    p = add("play", _stub("play", 2), "play a page live through the configured output device")
+    p.add_argument(
+        "-o", "--output", type=Path, metavar="WAV", help="output WAV (default: next to the page)"
+    )
+    p = add("send", cmd_send, "send a page to the Minitel through the USB sound card")
     p.add_argument("page", type=Path, help="page file (.mtp.json or .vdt)")
+    p.add_argument(
+        "--hold", action="store_true", help="keep the carrier on after the page until Ctrl+C"
+    )
     p = add("decode", _stub("decode", 2), "demodulate a recording; dump bytes and parsed events")
     p.add_argument("wav", type=Path, help="input WAV recording")
     p.add_argument("--baud", type=int, choices=(1200, 75), help="channel to decode")
-    p = add("analyse", _stub("analyse", 2), "summarise tones, durations and levels in a recording")
+    p = add("analyse", cmd_analyse, "summarise tones, durations and levels in a recording")
     p.add_argument("wav", type=Path, help="input WAV recording")
 
     # Phase 3: live audio link

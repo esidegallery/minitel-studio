@@ -46,9 +46,9 @@ class AudioConfig:
     sample_rate: int = 48000
     # Frames per audio callback. 480 is 10 ms at 48 kHz. 0 lets PortAudio choose.
     blocksize: int = 480
-    # Peak level of our transmitted signal. Start low and raise it until the Minitel locks
-    # (HARDWARE.md, "Windows audio setup").
-    output_level_dbfs: float = -12.0
+    # Peak level of our transmitted signal. -3 dBFS matches the hxc2001 WAVs, which lock the
+    # Minitel with the USB card's output volume at 100% (PROTOCOL.md §4 [M], HARDWARE.md).
+    output_level_dbfs: float = -3.0
     # Software gain applied to the input before demodulating.
     input_gain_db: float = 0.0
 
@@ -57,16 +57,17 @@ class AudioConfig:
 class ModemConfig:
     """Answer-sequence and connection timings.
 
-    All defaults here are provisional [D]: see docs/PROTOCOL.md §4 ("Timings not given in the
-    material read so far"). Phase 2 measures the real values from the hxc2001 test WAVs.
+    The preamble defaults are measured from the hxc2001 test WAVs, which work on Tim's Minitel:
+    2.0 s of 1300 Hz mark and no 2100 Hz tone or silence (PROTOCOL.md §4 [M]). STUM1B's
+    2100 Hz tone and silence [S] stay available: set the first two values above zero.
     """
 
-    # 2100 Hz answer tone duration (V.25-style; PROTOCOL.md §4 [D]).
-    answer_tone_s: float = 3.0
-    # Silence between the 2100 Hz tone and the 1300 Hz carrier (PROTOCOL.md §4 [D]).
-    answer_silence_s: float = 0.075
-    # Steady 1300 Hz mark sent before the first data byte (PROTOCOL.md §4 [D]).
-    lead_in_s: float = 1.0
+    # 2100 Hz answer tone duration. 0 = none, as in the hxc WAVs (PROTOCOL.md §4 [M]).
+    answer_tone_s: float = 0.0
+    # Silence between the 2100 Hz tone and the 1300 Hz carrier. 0 = none [M].
+    answer_silence_s: float = 0.0
+    # Steady 1300 Hz mark sent before the first data byte (PROTOCOL.md §4 [M]: 2.000 s).
+    lead_in_s: float = 2.0
     # While ringing, how long the 1300 Hz carrier plays before the whole answer sequence is
     # repeated (PROTOCOL.md §4: the server must loop the sequence until the Minitel answers).
     repeat_interval_s: float = 10.0
@@ -182,7 +183,7 @@ _CHECKS = {
         "input_gain_db": _db,
     },
     "modem": {
-        "answer_tone_s": _positive_seconds,
+        "answer_tone_s": _seconds,
         "answer_silence_s": _seconds,
         "lead_in_s": _seconds,
         "repeat_interval_s": _positive_seconds,

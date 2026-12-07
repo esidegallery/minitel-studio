@@ -126,7 +126,7 @@ keeps its own.
    This prints every setting, which file it came from, and which values are still defaults.
    Use `mts --config other.toml config` to try a different file.
 
-The audio settings are first used by `mts play` (Phase 2) and the live link (Phase 3).
+The audio output settings are used by `mts send` and the designer's "Send to Minitel".
 
 ## Try the emulator
 

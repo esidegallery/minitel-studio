@@ -245,3 +245,17 @@ class RoutingSender(IntEnum):
     KEYBOARD = 0x51
     MODEM = 0x52
     SOCKET = 0x53
+
+
+# --- V.23 modem and framing: PROTOCOL.md §2 [S, H, V], §3 [V], §4 [S, M] --------------------------
+
+DOWN_BAUD = 1200  # server -> Minitel
+DOWN_MARK_HZ = 1300  # bit 1, and the idle carrier
+DOWN_SPACE_HZ = 2100  # bit 0
+UP_BAUD = 75  # Minitel -> server [V]
+UP_MARK_HZ = 390  # [V]
+UP_SPACE_HZ = 450
+ANSWER_TONE_HZ = 2100  # the V.25-style answer tone of §4 [S] (not in the hxc WAVs [M])
+DATA_BITS = 7  # 7E1: start, 7 data bits LSB first, even parity, stop (§3)
+START_BIT = 0
+STOP_BIT = 1

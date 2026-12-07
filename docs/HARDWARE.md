@@ -56,6 +56,18 @@ Record what has actually been seen on the device. Tim fills this in, and Claude 
   - **Connexion/Fin sends `SEP 49`**;
   - the space key is untested.
 
+### MVP checks (to do, from the Mac)
+- [ ] `mts send` / "Send to Minitel" plays to **USB PnP Sound Device** without changing the Mac's
+      default output (the device is named in Terminal and in the editor's status bar).
+- [ ] Our own preamble (2.0 s of 1300 Hz, no 2100 Hz tone; PROTOCOL.md §4 [M]) brings the Minitel
+      to **C** when Connexion/Fin is pressed just before sending.
+- [ ] At −3 dBFS with the card's output at 100 % the page displays without SUB error blocks.
+      If not, note the output volume that works.
+- [ ] A second send while still connected goes straight through, with no new preamble and no
+      drop to F (the carrier is held between sends).
+- [ ] "Hang up" brings the Minitel back to **F**.
+- [ ] The test card matches the editor's Virtual Minitel (photo of both).
+
 ## Milestone log
 
 | Date | Test | Result | Notes |
@@ -71,7 +83,7 @@ Record what has actually been seen on the device. Tim fills this in, and Claude 
 ## Capability probe results (Phase 3)
 
 The test pages in `tests/data/` (screenshots in `docs/screenshots/`) can be played to the
-Minitel from Phase 2 (`mts play`) and compared with the screenshots. The last rows of the
+Minitel with `mts send PAGE` and compared with the screenshots. The last rows of the
 table name the page to use and what to look for.
 
 | Feature | Works? | Notes |

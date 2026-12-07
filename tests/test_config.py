@@ -32,8 +32,10 @@ def test_defaults_when_no_file(tmp_path: Path) -> None:
     assert cfg.audio.sample_rate == 48000
     assert cfg.audio.device_in is None and cfg.audio.device_out is None
     assert cfg.modem == ModemConfig()
-    assert cfg.modem.answer_tone_s == 3.0
-    assert cfg.modem.answer_silence_s == 0.075
+    assert cfg.modem.answer_tone_s == 0.0
+    assert cfg.modem.answer_silence_s == 0.0
+    assert cfg.modem.lead_in_s == 2.0
+    assert cfg.audio.output_level_dbfs == -3.0
     assert cfg.modem.carrier_loss_timeout_s == 0.3
     assert cfg.paths.pages == (tmp_path / "pages").resolve()
     assert cfg.paths.services == (tmp_path / "services").resolve()
@@ -73,7 +75,7 @@ def test_override_from_file(tmp_path: Path) -> None:
     assert cfg.modem.answer_tone_s == 2.5
     # Keys not in the file keep their defaults.
     assert cfg.audio.sample_rate == 48000
-    assert cfg.modem.answer_silence_s == 0.075
+    assert cfg.modem.answer_silence_s == 0.0
     # Relative paths resolve against the config file's folder.
     assert cfg.paths.pages == (tmp_path / "my_pages").resolve()
     assert cfg.paths.services == (tmp_path / "services").resolve()

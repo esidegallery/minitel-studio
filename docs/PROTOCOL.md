@@ -11,6 +11,7 @@ confidence tag. If code and this file disagree, fix one of them and log why in
 | **[C]** | Common practice in existing open-source Minitel code (pynitel, miedit, the Rust `minitel` crate). Believed correct; cross-check before relying on it. |
 | **[D]** | Must be verified on Tim's device. Record results in `docs/HARDWARE.md`. |
 | **[V]** | Verified on Tim's hardware (the session is logged in `docs/HARDWARE.md`). |
+| **[M]** | Measured from the hxc2001 test WAVs, which are known to work on Tim's Minitel (`mts analyse`, and the test demodulator in `tests/demod.py`). |
 
 **Target device:** Minitel 1 Telic Alcatel with the ABCD (alphabetical) keyboard. This is
 an *early* Minitel 1 that predates the 1B described by STUM1B. Basic Videotex (Teletel /
@@ -65,7 +66,26 @@ continuous 390 Hz carrier and decodes with zero parity errors (`tests/fixtures/R
 4. The server detects that carrier and treats it as session start.
 5. **Hang-up:** when the user presses Connexion/Fin again, the Minitel drops its carrier, and the server should treat about 200 ms or more of no energy at 390/450 Hz as session end. The server can hang up by stopping its own carrier [C/D].
 
-**Timings not given in the material read so far [D].** Start with 2100 Hz for about 3.0 s (V.25-style answer tone), about 75 ms of silence, then a steady 1300 Hz. Make every value configurable. Phase 2 measures the real values from the hxc2001 test WAVs, which are known to work.
+**Timings measured from the hxc2001 WAVs [M]** (2026-12-07). Both test WAVs
+(`minitel_txt_test_page.wav`, `minitel_graph_test_page.wav`: 22050 Hz mono, 16-bit, peak
+−3.1 dBFS) were analysed with a tone timeline (`mts analyse`) and decoded with the test
+demodulator:
+
+| Part | Measured |
+|------|----------|
+| 2100 Hz answer tone | **none** |
+| Silence | **none** |
+| 1300 Hz mark before the first start bit | **2.000 s** in both files |
+| Data | 850 and 807 characters, zero parity or framing errors, no gaps between characters |
+| Character spacing | 10.29–10.39 bit times (19 samples per bit at 22050 Hz, about 1160 baud) |
+| After the last stop bit | 9 ms and 13 ms of 1300 Hz, then the file ends |
+| Level | −3.1 dBFS peak |
+
+So step 2 above is not what the Minitel needs here: after Connexion/Fin, a steady 1300 Hz carrier
+alone is enough to reach **C** [V: the hxc one-way test, `docs/HARDWARE.md` 2026-12-03]. Our
+defaults copy the measurement: no tone, no silence, 2.0 s of mark, −3 dBFS. STUM1B's 2100 Hz tone
+and silence remain settings (`answer_tone_s`, `answer_silence_s`) in case another set needs them.
+The Minitel also tolerated characters about 3% slower than 1200 baud; we send at exactly 1200.
 
 Because the server cannot hear the Minitel before the Minitel has a carrier, the server's "ringing" state should **loop** the answer sequence (2100 → silence → 1300 for N seconds → repeat) until a 390 Hz carrier appears. Manual mode (answer on a keypress) should also be available.
 

@@ -142,8 +142,16 @@ def _host_api_order(host_api: HostApi) -> tuple[int, int]:
     return (len(PREFERRED_HOST_APIS), host_api.index)
 
 
-def format_devices(snapshot: DeviceSnapshot, platform: str = sys.platform) -> str:
-    """Render the device list, grouped by host API, with defaults marked and setup notes."""
+def format_devices(
+    snapshot: DeviceSnapshot,
+    platform: str = sys.platform,
+    chosen: "OutputChoice | None" = None,
+    chosen_error: str | None = None,
+) -> str:
+    """Render the device list, grouped by host API, with defaults marked and setup notes.
+
+    ``chosen`` is the device ``mts send`` and the designer will play to; it is marked in the list
+    and named at the end (or ``chosen_error`` says why there is none)."""
     windows = platform.startswith("win")
     out: list[str] = []
     version = f" ({snapshot.portaudio_version})" if snapshot.portaudio_version else ""
@@ -171,6 +179,8 @@ def format_devices(snapshot: DeviceSnapshot, platform: str = sys.platform) -> st
                 marks.append("default input")
             if d.index == snapshot.default_output:
                 marks.append("default output")
+            if chosen is not None and d.index == chosen.device.index:
+                marks.append("MINITEL OUTPUT")
             mark = f"   <- {', '.join(marks)}" if marks else ""
             out.append(
                 f"  {d.index:>5}  {d.max_input_channels:>3}  {d.max_output_channels:>3}"
@@ -184,6 +194,13 @@ def format_devices(snapshot: DeviceSnapshot, platform: str = sys.platform) -> st
         if defaults:
             out.append(f"  ({api.name} defaults: {', '.join(defaults)})")
 
+    out.append("")
+    if chosen is not None:
+        out.append(f"Minitel output ({chosen.why}): {chosen.name()}")
+        if chosen.warning:
+            out.append(f"Warning: {chosen.warning}")
+    elif chosen_error:
+        out.append(f"Minitel output: none. {chosen_error}")
     out.append("")
     out.append("Notes:")
     out.append(
@@ -211,3 +228,82 @@ def format_devices(snapshot: DeviceSnapshot, platform: str = sys.platform) -> st
         out.append("- Set the USB card to 48,000 Hz in Audio MIDI Setup (Applications/Utilities).")
     out.append("- See minitel.example.toml and docs/HARDWARE.md for setup.")
     return "\n".join(out) + "\n"
+
+
+# --- choosing the output device (``mts send``, the designer) --------------------------------
+
+# The USB card used on the Minitel rig, as macOS names it (HARDWARE.md, 2026-12-03). Windows
+# shows it as e.g. "Speakers (USB PnP Sound Device)", which MME may cut short.
+USB_CARD_NAME = "USB PnP Sound Device"
+_MIN_CUT_MATCH = 8  # a name cut by MME must still show this much of the wanted name
+
+
+@dataclass(frozen=True)
+class OutputChoice:
+    device: Device
+    host_api: str
+    why: str  # "config", "USB card" or "system default"
+    warning: str | None = None
+
+    def name(self) -> str:
+        return f"{clean_name(self.device.name)} ({self.host_api}, #{self.device.index})"
+
+
+def name_matches(name: str, wanted: str) -> bool:
+    """True when ``wanted`` is in ``name``, or ``name`` ends with the start of ``wanted`` (an MME
+    name cut at 31 characters, such as "Headphones (USB PnP Sound Devic")."""
+    name, wanted = clean_name(name).lower(), wanted.strip().lower()
+    if wanted in name:
+        return True
+    if len(name) < MME_NAME_LIMIT:
+        return False
+    return any(
+        wanted.startswith(name[i:]) for i in range(len(name) - _MIN_CUT_MATCH + 1)
+    )
+
+
+def choose_output(
+    snapshot: DeviceSnapshot, wanted: int | str | None, host_api: str | None = None
+) -> OutputChoice:
+    """Pick the output device: ``wanted`` (config ``device_out``: an index or a name substring),
+    else the first device named like the USB card, else the system default with a warning.
+
+    "First" is PortAudio's order, which on Windows lists MME first: MME accepts any sample rate
+    and mixes like any other app, which is all a send-only modem needs (DECISIONS.md).
+    """
+    api_names = {h.index: h.name for h in snapshot.host_apis}
+    outputs = [d for d in snapshot.devices if d.max_output_channels > 0]
+    if host_api:
+        outputs = [d for d in outputs if host_api.lower() in api_names.get(d.host_api, "").lower()]
+        if not outputs:
+            raise AudioUnavailable(f"No output devices under the host API {host_api!r}.")
+    if not outputs:
+        raise AudioUnavailable("No audio output devices found. Is the USB sound card plugged in?")
+
+    def choice(d: Device, why: str, warning: str | None = None) -> OutputChoice:
+        return OutputChoice(d, api_names.get(d.host_api, "?"), why, warning)
+
+    if isinstance(wanted, int):
+        for d in outputs:
+            if d.index == wanted:
+                return choice(d, "config")
+        raise AudioUnavailable(
+            f"device_out = {wanted} is not an output device. Run 'mts devices' to see the list."
+        )
+    if isinstance(wanted, str):
+        for d in outputs:
+            if name_matches(d.name, wanted):
+                return choice(d, "config")
+        raise AudioUnavailable(
+            f"No output device matches device_out = {wanted!r}. Run 'mts devices' to see the list."
+        )
+    for d in outputs:
+        if name_matches(d.name, USB_CARD_NAME):
+            return choice(d, "USB card")
+    default = next((d for d in outputs if d.index == snapshot.default_output), outputs[0])
+    return choice(
+        default,
+        "system default",
+        f'The USB sound card ("{USB_CARD_NAME}") was not found, so sound goes to the system '
+        f"default output, {clean_name(default.name)}. Plug the card in, or set device_out.",
+    )

@@ -345,3 +345,46 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 - **Page validity:** a page is valid when every non-space text cell has the zone (background,
   conceal, underline) of the nearest delimiter on its left. The compiler warns about any cell
   that breaks this; `tests/pagegen.py` generates valid pages by the same rule.
+
+## 2026-12-07: The preamble defaults are the measured hxc ones: 2.0 s of mark, no 2100 Hz tone
+- **Decision:** `answer_tone_s = 0`, `answer_silence_s = 0`, `lead_in_s = 2.0`,
+  `output_level_dbfs = -3`. STUM1B's 2100 Hz tone and silence stay available as settings.
+- **Options considered:** the prompt's fallback (3.0 s of 2100 Hz, 75 ms of silence, 1.0 s of
+  1300 Hz); the STUM1B sequence with measured lengths.
+- **Why:** the prompt says to make the measured values the defaults, and the measurement found no
+  2100 Hz tone and no silence at all in either hxc WAV: 2.000 s of 1300 Hz, then data
+  (PROTOCOL.md §4 [M]). Those WAVs are what worked on the real Minitel on 2026-12-03, so copying
+  them is the lowest-risk choice for the first hardware test. If the Minitel does not lock, the
+  2100 Hz tone is the first thing to try (`answer_tone_s = 3.0` in `minitel.toml`).
+
+## 2026-12-07: The modulator is a pull source; the audio callback only renders
+- **Decision:** `Modulator` keeps a queue of per-sample frequencies. Sends append to it; the
+  audio callback pulls a block at a time from one oscillator whose phase is never reset, and plays
+  mark when the queue is empty. Bit lengths come from a fractional bit clock.
+- **Options considered:** generating each send as a finished buffer and concatenating buffers
+  (the phase at the join depends on how long the line idled in between, so it clicks, and the
+  hardware session showed that a click at a join drops the Minitel to F); writing to a blocking
+  stream from a thread (any stall leaves PortAudio to fill zeros).
+- **Why:** carrier continuity is the one hard rule found on the hardware. With one oscillator
+  advanced only by the callback, there is nowhere for a discontinuity to come from; the 60 s
+  loopback test checks every sample step.
+
+## 2026-12-07: Output device: the USB card by name, at its own sample rate, "high" latency
+- **Decision:** the sender plays to `device_out` if set, else the first output whose name matches
+  "USB PnP Sound Device" (also when MME cuts it to 31 characters), else the system default with a
+  warning. It always passes the device index to PortAudio, so the Mac's or PC's default output is
+  never touched. The stream runs at the device's own default sample rate, in stereo with the same
+  samples in both channels, with PortAudio's "high" latency.
+- **Why:** the friend's Mac must work without editing a config file, and the card's name is known
+  (HARDWARE.md). PortAudio lists MME first on Windows, and MME accepts any rate. The device's own
+  rate means WASAPI and Core Audio need no resampling, and the fractional bit clock handles 44.1 kHz.
+  A send-only modem has no use for low latency, and a large buffer makes an underflow (a gap in
+  the carrier) much less likely. `wait_sent` allows for the output latency, so "sent" means heard.
+
+## 2026-12-07: A test-only demodulator for the 1200-baud channel
+- **Decision:** the 1200-baud demodulator used to check the modulator lives in `tests/demod.py`,
+  not in the package.
+- **Why:** the prompt asks for it there, and the MVP never receives at 1200 baud. The live receive
+  modem (75 baud, with our own transmission mixed in) is deferred and will be designed for that
+  harder signal. The hxc WAVs decode with it with zero parity errors, which is also how the 2.000 s
+  lead-in was measured to the first start bit.

@@ -275,7 +275,7 @@ exceptions (shows an error page and logs the trace) and **hot-reloads** the serv
 |---|---|
 | `mts devices` | List audio devices and host APIs |
 | `mts wav PAGE -o out.wav` | Page (`.mtp.json` or `.vdt`) → WAV with preamble |
-| `mts play PAGE` | Play it live through the configured output |
+| `mts send PAGE [--hold]` | Send it live through the USB card (send-only; `--hold` keeps the carrier until Ctrl+C) |
 | `mts decode in.wav [--baud 1200\|75]` | Demodulate a recording, dump the bytes and parsed events |
 | `mts analyse in.wav` | Spectrogram summary: tones, durations, levels (for preamble measurement) |
 | `mts term` | Interactive raw terminal: answer, then PC keystrokes go to the Minitel and Minitel keys are printed |
@@ -290,7 +290,7 @@ exceptions (shows an error page and logs the trace) and **hot-reloads** the serv
 ## 7. Key flows
 
 **Design → Minitel:** edit in the browser → `PUT` the page → the validator warns live → "Send"
-runs compile → modulate → play (or `mts wav` and play in any player).
+runs compile → modulate → play (or `mts send`, or `mts wav` and play in any player).
 
 **Live session:**
 1. `AudioTransport` loops the answer preamble.
@@ -323,7 +323,7 @@ runs compile → modulate → play (or `mts wav` and play in any player).
 |---|---|---|---|
 | 0 | Bootstrap | Package skeleton, CLI stub, CI, docs in place | none |
 | 1 | Videotex core + emulator | codes, builder, parser, interpreter, text/PNG render, font | none |
-| 2 | Modem + WAV | Modulator, demodulator, preamble, `wav`/`play`/`decode`/`analyse` | **A: own WAV shows a page on the Minitel** |
+| 2 | Modem + WAV | Modulator, demodulator, preamble, `wav`/`send`/`decode`/`analyse` | **A: own WAV shows a page on the Minitel** |
 | 3 | Live audio link | `AudioTransport`, `term`, `probe`, test pages | **B: two-way typing; capability results recorded** |
 | 4 | Page model + compiler | `.mtp.json`, compiler, validator, `.vdt` import, round-trip tests | **C: compiled pages look right** |
 | 5 | Server framework | Session/Service/fields, runner, loopback, WS, virtual Minitel, example services | **D: example service usable on the Minitel** |
