@@ -432,3 +432,24 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   it, somewhere the friend can find in Finder. `git` is never run: on a Mac without Apple's
   developer tools, running `git` opens an "install the tools?" dialog. macOS may ask once
   whether Terminal may use the Documents folder; MAC-SETUP.md says to click OK.
+
+## 2026-12-07: Mac install: uv plus a GitHub zip, with a self-updating launcher
+- **Decision:** one pasted command runs `install/mac/install.sh`, which installs uv for the user
+  (no sudo, shell startup files untouched), writes `~/MinitelStudio/run.sh` and
+  `~/Desktop/Minitel Studio.command`, and starts the app. On each start `run.sh` downloads the
+  branch as a zip from GitHub, swaps it into `~/MinitelStudio/app` only once it is complete,
+  writes `app/VERSION`, refreshes itself from the new copy, and runs
+  `uv run --python 3.14 --project app mts designer`. Offline it uses the copy it has, with
+  `uv run --offline`. The Python environment lives in `~/MinitelStudio/venv`
+  (`UV_PROJECT_ENVIRONMENT`), outside `app/`, so updates do not reinstall packages.
+- **Options considered:** `git clone`/`pull` (needs git, which on a Mac without developer tools
+  means an Xcode install prompt); a packaged `.app` (signing and notarisation, far more work);
+  Homebrew (needs admin rights and a long install).
+- **Why:** the friend is not a developer and must not see a compiler, Homebrew or git. uv fetches
+  a standalone Python 3.14 and binary wheels, and every dependency has macOS arm64 and x86_64
+  wheels. The commit for VERSION comes from the zip's own comment (GitHub stores the commit
+  there), with the GitHub API as the fallback, so it always names the code that was downloaded.
+- **Testing a branch before it is merged:** `... | MTS_BRANCH=<branch> bash`. The launcher
+  remembers the branch, and switches to main by itself once the branch is deleted.
+- **Checked by CI:** the manual macOS run installs from the commit under test on a clean runner,
+  waits for `/api/version` to report that commit, then starts again from the Desktop icon.
