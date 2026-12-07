@@ -66,3 +66,51 @@ jobs:
           mts --help
           mts config
           python -m minitel_studio --version
+
+  # The friend's one-command Mac install, end to end, on a clean macOS runner: install.sh from
+  # this commit installs uv, the launcher and the Desktop icon, downloads this branch as a zip,
+  # fetches Python 3.14 and the packages, and starts the editor. Manual macOS runs only.
+  mac-install:
+    name: mac install (one command)
+    if: ${{ inputs.macos }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install and start, as the friend would
+        env:
+          MTS_BRANCH: ${{ github.ref_name }}
+          MTS_REF: ${{ github.sha }}
+          MTS_NO_BROWSER: "1"
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install/mac/install.sh" \
+            | bash > install.log 2>&1 &
+          for i in $(seq 1 240); do
+            if curl -fsS http://127.0.0.1:8370/api/version > version.json 2>/dev/null; then break; fi
+            sleep 2
+          done
+          echo "--- install and start log ---"; cat install.log
+          echo "--- /api/version ---"; cat version.json
+          grep -q "+${GITHUB_SHA:0:7}" version.json
+          curl -fsS http://127.0.0.1:8370/ | grep -q "<title>Minitel Studio</title>"
+          curl -fsS http://127.0.0.1:8370/api/status
+          test -x "$HOME/Desktop/Minitel Studio.command"
+          test -x "$HOME/MinitelStudio/run.sh"
+          grep -q "^${GITHUB_SHA}$" "$HOME/MinitelStudio/app/VERSION"
+          grep -q "Minitel Studio 0" install.log
+          grep -q "Audio output" install.log
+
+      - name: Stop it, then start again from the Desktop icon
+        env:
+          MTS_NO_BROWSER: "1"
+        run: |
+          lsof -ti tcp:8370 | xargs kill
+          sleep 2
+          "$HOME/Desktop/Minitel Studio.command" > second.log 2>&1 &
+          for i in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:8370/api/version > version.json 2>/dev/null; then break; fi
+            sleep 2
+          done
+          cat second.log; cat version.json
+          grep -q "+${GITHUB_SHA:0:7}" version.json
+          grep -q "Up to date" second.log
+          lsof -ti tcp:8370 | xargs kill
