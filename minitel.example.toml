@@ -52,8 +52,9 @@ input_gain_db = 0.0
 answer_tone_s = 0.0
 answer_silence_s = 0.0
 
-# Steady 1300 Hz carrier sent before the first byte of data.
-lead_in_s = 2.0
+# Steady 1300 Hz carrier sent before the first byte of data. The hxc WAVs have 2.0 s; 3.0 s
+# leaves time to press Connexion/Fin.
+lead_in_s = 3.0
 
 # While waiting for the Minitel to answer, the 1300 Hz carrier plays for this long before
 # the whole sequence (2100 Hz, silence, 1300 Hz) is repeated.

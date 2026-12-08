@@ -3,7 +3,8 @@
 STUM1B describes 2100 Hz, then silence, then 1300 Hz [S]. The hxc2001 test WAVs, which are
 known to work on Tim's Minitel, contain none of the first two: they open with about 2 s of
 steady 1300 Hz mark and go straight into data [M]. So the defaults in ``config.py`` are the
-measured ones (no answer tone, no silence, 2 s of mark) and the 2100 Hz tone and the silence
+measured ones (no answer tone, no silence; 3 s of mark, a second more than measured, for time
+to press Connexion/Fin) and the 2100 Hz tone and the silence
 stay available as settings in case another Minitel needs them.
 """
 

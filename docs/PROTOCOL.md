@@ -83,7 +83,9 @@ demodulator:
 
 So step 2 above is not what the Minitel needs here: after Connexion/Fin, a steady 1300 Hz carrier
 alone is enough to reach **C** [V: the hxc one-way test, `docs/HARDWARE.md` 2026-12-03]. Our
-defaults copy the measurement: no tone, no silence, 2.0 s of mark, −3 dBFS. STUM1B's 2100 Hz tone
+defaults copy the measurement: no tone, no silence, −3 dBFS, except that we send 3.0 s of mark
+rather than 2.0 s, so that the user has time to press Connexion/Fin (a choice, not a protocol
+fact: DECISIONS.md 2026-12-08). STUM1B's 2100 Hz tone
 and silence remain settings (`answer_tone_s`, `answer_silence_s`) in case another set needs them.
 The Minitel also tolerated characters about 3% slower than 1200 baud; we send at exactly 1200.
 

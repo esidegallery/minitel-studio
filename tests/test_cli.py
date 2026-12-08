@@ -201,7 +201,7 @@ def test_wav_has_the_preamble_the_page_and_a_tail(
     assert rate == 48000
     chars = decode(samples, rate)
     assert bytes(c.byte for c in chars) == page.read_bytes()
-    assert chars[0].start / rate == pytest.approx(2.0, abs=0.001)  # the measured preamble
+    assert chars[0].start / rate == pytest.approx(3.0, abs=0.001)  # the default preamble
     end_of_data = (chars[-1].start + 10 * rate / 1200) / rate
     assert samples.size / rate - end_of_data == pytest.approx(cli.WAV_TAIL_S, abs=0.01)
 

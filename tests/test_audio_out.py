@@ -132,21 +132,21 @@ def test_states_preamble_then_data_then_mark() -> None:
     assert stream.kwargs["channels"] == 2
     assert stream.kwargs["samplerate"] == 48000
     assert sender.state is State.CONNECTING
-    stream.pump_seconds(2.5)
+    stream.pump_seconds(3.5)
     assert sender.state is State.CONNECTED
     assert sender.wait_sent(ticket, timeout=0)
     out = np.concatenate(stream.output)
     assert np.array_equal(out[:, 0], out[:, 1])  # identical channels
     chars = decode(out[:, 0], 48000)
     assert bytes(c.byte for c in chars) == b"\x0cHello"
-    assert chars[0].start / 48000 == pytest.approx(2.0, abs=0.001)
+    assert chars[0].start / 48000 == pytest.approx(3.0, abs=0.001)
 
 
 def test_later_sends_skip_the_preamble_and_keep_the_carrier() -> None:
     sender, sd = make_sender()
     sender.send(b"A")
     (stream,) = sd.streams
-    stream.pump_seconds(3.0)
+    stream.pump_seconds(4.0)
     before = len(stream.output)
     ticket = sender.send(b"BC")
     stream.pump_seconds(0.5)
@@ -179,7 +179,7 @@ def test_wait_sent_returns_when_another_thread_plays_it() -> None:
     sender, sd = make_sender()
     ticket = sender.send(b"AB")
     stream = sd.streams[0]
-    player = threading.Thread(target=lambda: stream.pump_seconds(2.2))
+    player = threading.Thread(target=lambda: stream.pump_seconds(3.2))
     player.start()
     assert sender.wait_sent(ticket, timeout=10)
     player.join()
@@ -195,7 +195,7 @@ def test_hangup_stops_the_stream_and_the_next_send_reconnects() -> None:
     assert not sender.wait_sent(ticket, timeout=0)
     sender.send(b"B")
     assert len(sd.streams) == 2
-    sd.streams[1].pump_seconds(2.2)
+    sd.streams[1].pump_seconds(3.2)
     assert decode_bytes(sd.streams[1].mono(), 48000) == b"B"  # with the preamble again
 
 
@@ -216,7 +216,7 @@ def test_device_rate_and_mono_device() -> None:
     stream = sd.streams[0]
     assert stream.kwargs["samplerate"] == 44100
     assert stream.kwargs["channels"] == 1
-    stream.pump_seconds(2.2, block=441)
+    stream.pump_seconds(3.2, block=441)
     assert decode_bytes(stream.mono(), 44100) == b"Z"
 
 

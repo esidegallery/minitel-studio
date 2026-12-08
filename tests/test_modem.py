@@ -173,21 +173,21 @@ def test_sample_rate_too_low_is_refused() -> None:
 # --- preamble (PROTOCOL.md §4 [M]) ------------------------------------------------------------
 
 
-def test_default_preamble_is_two_seconds_of_mark() -> None:
+def test_default_preamble_is_three_seconds_of_mark() -> None:
     rate = 48000
     modem = ModemConfig()
-    assert preamble_seconds(modem) == 2.0
+    assert preamble_seconds(modem) == 3.0
     mod = Modulator(rate)
     end = queue_preamble(mod, modem)
-    assert end == 2 * rate
+    assert end == 3 * rate
     mod.queue_bytes(b"\x0c")
     x = mod.render_all()
     (char,) = decode(x, rate)
     assert char.byte == 0x0C
-    assert char.start / rate == pytest.approx(2.0, abs=0.001)
+    assert char.start / rate == pytest.approx(3.0, abs=0.001)
     segments = timeline(x, rate)
     assert segments[0].label == "1300 Hz"
-    assert segments[0].duration == pytest.approx(2.0, abs=0.01)
+    assert segments[0].duration == pytest.approx(3.0, abs=0.01)
 
 
 def test_stum1b_style_preamble_when_configured() -> None:

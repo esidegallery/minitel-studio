@@ -50,7 +50,7 @@ Minitel Studio again.
 2. In the editor, click **Send test card** (top right).
 3. A box appears. Press **Connexion/Fin** on the Minitel, then click **OK** within 5 seconds.
 4. The Minitel should show **C** and the page appears line by line. It takes about
-   12 seconds. The bottom bar shows **Minitel: connected**.
+   13 seconds. The bottom bar shows **Minitel: connected**.
 5. The same test card also appears in the **Virtual Minitel** window in the editor: this is
    what the Minitel *should* show.
 

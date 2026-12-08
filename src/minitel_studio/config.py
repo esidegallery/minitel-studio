@@ -57,8 +57,9 @@ class AudioConfig:
 class ModemConfig:
     """Answer-sequence and connection timings.
 
-    The preamble defaults are measured from the hxc2001 test WAVs, which work on Tim's Minitel:
-    2.0 s of 1300 Hz mark and no 2100 Hz tone or silence (PROTOCOL.md §4 [M]). STUM1B's
+    The preamble defaults follow the hxc2001 test WAVs, which work on Tim's Minitel: 1300 Hz
+    mark and no 2100 Hz tone or silence (PROTOCOL.md §4 [M]). They have 2.0 s of mark; we send
+    3.0 s, for time to press Connexion/Fin (DECISIONS.md 2026-12-08). STUM1B's
     2100 Hz tone and silence [S] stay available: set the first two values above zero.
     """
 
@@ -66,8 +67,9 @@ class ModemConfig:
     answer_tone_s: float = 0.0
     # Silence between the 2100 Hz tone and the 1300 Hz carrier. 0 = none [M].
     answer_silence_s: float = 0.0
-    # Steady 1300 Hz mark sent before the first data byte (PROTOCOL.md §4 [M]: 2.000 s).
-    lead_in_s: float = 2.0
+    # Steady 1300 Hz mark sent before the first data byte. The hxc WAVs have 2.000 s
+    # (PROTOCOL.md §4 [M]); 3.0 s leaves time to press Connexion/Fin (DECISIONS.md 2026-12-08).
+    lead_in_s: float = 3.0
     # While ringing, how long the 1300 Hz carrier plays before the whole answer sequence is
     # repeated (PROTOCOL.md §4: the server must loop the sequence until the Minitel answers).
     repeat_interval_s: float = 10.0

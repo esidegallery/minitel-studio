@@ -213,7 +213,7 @@ def test_send_to_minitel_and_hang_up(tmp_path: Path) -> None:
             assert r.status == 200, body
             assert body["state"] == "connecting"
             card = build_test_card("9.9.9+abcdef0")
-            assert body["seconds"] == pytest.approx(2.0 + len(card) / 120, abs=0.1)
+            assert body["seconds"] == pytest.approx(3.0 + len(card) / 120, abs=0.1)
             stream = sd.streams[0]
             stream.pump_seconds(body["seconds"] + 0.2)
             status = await (await client.get("/api/status")).json()

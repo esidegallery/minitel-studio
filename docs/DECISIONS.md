@@ -474,3 +474,15 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   and once moved by hand it stays where it was put (kept on screen when the window shrinks).
 - **Why:** it covered the page being edited. A docked side panel would take width from the
   canvas all the time; a floating window that picks a free spot does not.
+
+## 2026-12-08: The default lead-in is 3.0 s of mark, not the measured 2.0 s
+- **Decision:** `lead_in_s` defaults to 3.0 s. The rest of the measured preamble is unchanged:
+  no 2100 Hz tone, no silence, −3 dBFS (see "The preamble defaults are the measured hxc ones").
+- **Options considered:** keep 2.0 s, the value in the hxc2001 WAVs that worked; make it longer
+  still.
+- **Why:** with one-way sending, the user presses Connexion/Fin on the Minitel and then clicks
+  OK (or the reverse). The Minitel has to be listening before the first byte arrives, and the
+  hxc WAVs only ever had to work for someone who could start playback and press the key at
+  their own pace. One more second of carrier costs one second per send and covers a slow hand.
+  Only the length of steady mark changes, so the hardware result for the measured preamble
+  still applies. It can be set in `minitel.toml` (`[modem] lead_in_s`).
