@@ -67,6 +67,8 @@ Record what has actually been seen on the device. Tim fills this in, and Claude 
       drop to F (the carrier is held between sends).
 - [ ] "Hang up" brings the Minitel back to **F**.
 - [ ] The test card matches the editor's Virtual Minitel (photo of both).
+- [ ] "Blink" on the test card blinks on the Minitel. A short phone video gives its rate; the
+      designer assumes 0.5 s shown, 0.5 s hidden (PROTOCOL.md §9 [C]).
 
 ## Milestone log
 

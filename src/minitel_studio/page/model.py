@@ -99,11 +99,11 @@ class Page:
         return col
 
     def set_mosaic_pixel(self, x: int, y: int, on: bool, fg: int | None = None,
-                         bg: int | None = None) -> None:
+                         bg: int | None = None, blink: bool | None = None) -> None:
         """Set one pixel of the 80 x 72 mosaic grid (x 0-79, y 0-71).
 
         Turning a pixel on in a cell that is not a mosaic makes it an empty mosaic first,
-        keeping its colours unless ``fg``/``bg`` are given. Turning a pixel off in a cell that is
+        keeping its colours (and blink) unless ``fg``/``bg`` (``blink``) are given. Turning a pixel off in a cell that is
         not a mosaic does nothing.
         """
         if not (0 <= x < MOSAIC_WIDTH and 0 <= y < MOSAIC_HEIGHT):
@@ -119,7 +119,8 @@ class Page:
         bits = mosaic_bits(ord(old.ch))
         bits = bits | bit if on else bits & ~bit
         cell = replace(old, ch=mosaic_char(bits),
-                        fg=old.fg if fg is None else fg, bg=old.bg if bg is None else bg)
+                       fg=old.fg if fg is None else fg, bg=old.bg if bg is None else bg,
+                       blink=old.blink if blink is None else blink)
         self.set_cell(row, col, cell)
 
     def clear_all(self) -> None:

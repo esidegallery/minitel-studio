@@ -17,6 +17,8 @@ from minitel_studio.page.model import MOSAIC_HEIGHT, MOSAIC_WIDTH
 from minitel_studio.videotex.charsets import encode_char
 from minitel_studio.videotex.codes import (
     ACCENT_COMBINING,
+    BLINK_HIDDEN_S,
+    BLINK_SHOWN_S,
     CELL_HEIGHT,
     CELL_WIDTH,
     COLS,
@@ -136,4 +138,6 @@ def editor_spec(version: str) -> dict[str, Any]:
             },
         },
         "errorGlyph": ERROR_GLYPH,
+        # PROTOCOL.md §9 [C]: blinking cells are shown, then hidden, in these milliseconds.
+        "blink": {"shownMs": round(BLINK_SHOWN_S * 1000), "hiddenMs": round(BLINK_HIDDEN_S * 1000)},
     }

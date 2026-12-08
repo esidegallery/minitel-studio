@@ -135,8 +135,8 @@ export class Page {
     return cell;
   }
 
-  // One pixel of the 80 x 72 mosaic grid. fg/bg of null keep the cell's colours.
-  setMosaicPixel(x, y, on, fg = null, bg = null) {
+  // One pixel of the 80 x 72 mosaic grid. fg/bg (blink) of null keep the cell's colours (blink).
+  setMosaicPixel(x, y, on, fg = null, bg = null, blink = null) {
     const g = this.g;
     if (!(x >= 0 && x < g.mosaicWidth && y >= 0 && y < g.mosaicHeight)) {
       throw new RangeError(`no mosaic pixel at (${x}, ${y})`);
@@ -163,6 +163,7 @@ export class Page {
       ch: mosaicChar(this.spec, bits),
       fg: fg === null ? old.fg : fg,
       bg: bg === null ? old.bg : bg,
+      blink: blink === null ? old.blink : blink,
     }));
   }
 

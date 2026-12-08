@@ -7,6 +7,7 @@ import {
   MODE_MOSAIC,
   MODE_TEXT,
   anchorOffset,
+  blinkingCells,
   cellsFromLayers,
   mosaicBits,
   mosaicChar,
@@ -15,6 +16,7 @@ import {
   renderCells,
 } from "./renderer.js";
 import { Page, delimiterZone, isDelimiter, makeCell, sameCell, sameZone, zoneOf } from "./model.js";
+import { blinkHidden, onBlink } from "./blink.js";
 
 const $ = (id) => document.getElementById(id);
 const UNDO_LIMIT = 200;
@@ -56,6 +58,9 @@ const state = {
   version: 0,
   loadedName: null,
   minitel: "idle",
+  blinkCells: [], // [row, col] of the page cells that blink, redrawn at each blink
+  vmRows: null, // the Virtual Minitel's cells, for its blinking
+  vmBlinkCells: [],
 };
 
 // --- start ----------------------------------------------------------------------------------
@@ -77,6 +82,12 @@ async function start() {
   refreshPageList();
   connectVirtualMinitel();
   pollStatus();
+  onBlink(spec, () => {
+    blinkEditor();
+    blinkVirtualMinitel();
+  });
+  // Read-only view for the headless-browser tests (tests/test_designer_browser.py) and debugging.
+  window.minitelStudio = { page: () => page.toDict(), caret: () => state.caret && { ...state.caret } };
 }
 
 // --- HTTP -----------------------------------------------------------------------------------
@@ -99,14 +110,29 @@ const postJSON = (url, body) => request("POST", url, body);
 // --- drawing --------------------------------------------------------------------------------
 
 function paint(canvas, image, scale) {
+  const ctx = canvas.getContext("2d");
+  blit(ctx, image, 0, 0, scale);
+  return ctx;
+}
+
+// Draw an image from renderer.js at (x, y), scaled.
+function blit(ctx, image, x, y, scale) {
   const off = document.createElement("canvas");
   off.width = image.width;
   off.height = image.height;
   off.getContext("2d").putImageData(new ImageData(image.data, image.width, image.height), 0, 0);
-  const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(off, 0, 0, image.width * scale, image.height * scale);
-  return ctx;
+  ctx.drawImage(off, x, y, image.width * scale, image.height * scale);
+}
+
+// Restrict drawing to the given cells of an image of screen rows from firstRow, drawn at (x, y).
+function clipToCells(ctx, cells, x, y, scale, firstRow) {
+  const g = spec.geometry;
+  const w = g.cellWidth * scale;
+  const h = g.cellHeight * scale;
+  ctx.beginPath();
+  for (const [r, c] of cells) ctx.rect(x + (c - g.firstCol) * w, y + (r - firstRow) * h, w, h);
+  ctx.clip();
 }
 
 function cellPixels() {
@@ -125,7 +151,7 @@ function resizeCanvas() {
 function draw() {
   const g = spec.geometry;
   const canvas = $("canvas");
-  const [cw, ch] = cellPixels();
+  const [, ch] = cellPixels();
   const ctx = canvas.getContext("2d");
   // Row 0: greyed, not editable.
   ctx.fillStyle = "#3a3d44";
@@ -135,14 +161,33 @@ function draw() {
   ctx.textBaseline = "middle";
   ctx.fillText(ROW0_LABEL, 6, ch / 2);
   // The page, drawn exactly as the Minitel would (concealed cells shown, for editing).
-  const image = renderCells(spec, page.cells, g.firstRow, { grey: state.grey, reveal: true });
-  const off = document.createElement("canvas");
-  off.width = image.width;
-  off.height = image.height;
-  off.getContext("2d").putImageData(new ImageData(image.data, image.width, image.height), 0, 0);
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(off, 0, ch, image.width * state.zoom, image.height * state.zoom);
+  blit(ctx, pageImage(), 0, ch, state.zoom);
+  state.blinkCells = blinkingCells(spec, page.cells, g.firstRow);
+  drawOverlays(ctx);
+}
 
+function pageImage() {
+  return renderCells(spec, page.cells, spec.geometry.firstRow,
+    { grey: state.grey, reveal: true, blinkHidden: blinkHidden(spec) });
+}
+
+// At each blink, redraw only the cells that blink (and the grid, caret and marks over them).
+function blinkEditor() {
+  if (!state.blinkCells.length) return;
+  const ctx = $("canvas").getContext("2d");
+  const [, ch] = cellPixels();
+  ctx.save();
+  clipToCells(ctx, state.blinkCells, 0, ch, state.zoom, spec.geometry.firstRow);
+  blit(ctx, pageImage(), 0, ch, state.zoom);
+  drawOverlays(ctx);
+  ctx.restore();
+}
+
+// The grid, warning marks, hover outline and caret, over the page.
+function drawOverlays(ctx) {
+  const g = spec.geometry;
+  const canvas = $("canvas");
+  const [cw, ch] = cellPixels();
   if (state.grid) {
     ctx.strokeStyle = "rgba(120, 160, 255, 0.25)";
     ctx.lineWidth = 1;
@@ -509,7 +554,7 @@ function brushLine(from, to, on) {
   const sy = y0 < y1 ? 1 : -1;
   let err = dx + dy;
   for (;;) {
-    page.setMosaicPixel(x0, y0, on, on ? state.fg : null, on ? state.bg : null);
+    page.setMosaicPixel(x0, y0, on, on ? state.fg : null, on ? state.bg : null, on ? state.blink : null);
     if (x0 === x1 && y0 === y1) break;
     const e2 = 2 * err;
     if (e2 >= dy) { err += dy; x0 += sx; }
@@ -585,18 +630,54 @@ function pick(row, col) {
 
 // --- keyboard -------------------------------------------------------------------------------
 
+// Keyboard focus belongs to the page. A click on any control (a swatch, a checkbox, a tool, a
+// palette tile, a button) hands focus back to the canvas, so typing carries on at the caret and
+// Space or Enter never clicks the control again. The page-name box is the one exception: it keeps
+// focus while it is being edited. A select gets focus back once a choice is made.
+const NON_TEXT_INPUTS = new Set(["checkbox", "radio", "button", "submit", "reset", "file", "range", "color"]);
+
+function isTextEntry(el) {
+  return !!el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !NON_TEXT_INPUTS.has(el.type)));
+}
+
+function focusPage() {
+  $("canvas-wrap").focus({ preventScroll: true });
+}
+
+function returnFocusAfterClick(event) {
+  const el = event.target instanceof Element ? event.target.closest("button, input, label, select") : null;
+  if (!el || el.closest("#modal") || el.tagName === "SELECT" || isTextEntry(el)) return;
+  if (el.tagName === "INPUT" && el.type === "file") return;
+  focusPage();
+}
+
+// A control can still hold focus (a click that slid off it, or Tab). Keys that type go to the page
+// when the caret is placed, unless the control was reached with the keyboard (:focus-visible), in
+// which case Space and Enter work it as usual.
+function keyForPage(target) {
+  if (!target || target === document.body || target.id === "canvas-wrap") return true;
+  if (isTextEntry(target) || target.closest("#modal")) return false;
+  let keyboardFocus = false;
+  try {
+    keyboardFocus = target.matches(":focus-visible");
+  } catch {
+    keyboardFocus = false;
+  }
+  return !keyboardFocus && state.tool === "text" && !!state.caret;
+}
+
 function keyDown(event) {
   const target = event.target;
-  const typing = target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA");
+  const typing = !keyForPage(target);
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key;
   if (mod && !event.altKey) {
     const lower = key.toLowerCase();
-    if (lower === "z" && !typing) {
+    if (lower === "z" && !isTextEntry(target)) {
       event.preventDefault();
       if (event.shiftKey) redo();
       else undo();
-    } else if (lower === "y" && !typing) {
+    } else if (lower === "y" && !isTextEntry(target)) {
       event.preventDefault();
       redo();
     } else if (lower === "s") {
@@ -606,6 +687,7 @@ function keyDown(event) {
     return;
   }
   if (typing || !$("modal").hidden) return;
+  if (target !== $("canvas-wrap")) focusPage(); // the key-up then reaches the page, not the control
   if (state.tool !== "text" || !state.caret) {
     if (key.startsWith("Arrow") && state.tool === "text") {
       moveCaret(0, 0);
@@ -822,7 +904,9 @@ function drawVirtualMinitel() {
   const canvas = $("vm-canvas");
   const scale = state.vmScale;
   const rows = cellsFromLayers(spec, frame.layers);
-  const image = renderCells(spec, rows, spec.geometry.statusRow, { grey: state.grey, reveal: frame.reveal });
+  state.vmRows = rows;
+  state.vmBlinkCells = blinkingCells(spec, rows, spec.geometry.statusRow);
+  const image = vmImage();
   const width = Math.round(image.width * scale);
   const height = Math.round(image.height * scale);
   if (canvas.width !== width || canvas.height !== height) {
@@ -832,6 +916,20 @@ function drawVirtualMinitel() {
   paint(canvas, image, scale);
   $("vm-scale").value = String(scale);
   $("vm-progress").value = frame.progress;
+}
+
+function vmImage() {
+  return renderCells(spec, state.vmRows, spec.geometry.statusRow,
+    { grey: state.grey, reveal: state.vmFrame.reveal, blinkHidden: blinkHidden(spec) });
+}
+
+function blinkVirtualMinitel() {
+  if ($("vm").hidden || !state.vmRows || !state.vmBlinkCells.length) return;
+  const ctx = $("vm-canvas").getContext("2d");
+  ctx.save();
+  clipToCells(ctx, state.vmBlinkCells, 0, 0, state.vmScale, spec.geometry.statusRow);
+  blit(ctx, vmImage(), 0, 0, state.vmScale);
+  ctx.restore();
 }
 
 async function sendToEmulator(body) {
@@ -999,6 +1097,7 @@ function ask(title, html, withCancel = true) {
       $("modal-ok").onclick = null;
       $("modal-cancel").onclick = null;
       document.removeEventListener("keydown", onKey, true);
+      focusPage();
       resolve(value);
     };
     const onKey = (event) => {
@@ -1038,6 +1137,10 @@ function bindUi() {
   canvas.addEventListener("pointerleave", () => { state.hover = null; $("hover").textContent = ""; draw(); });
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   document.addEventListener("keydown", keyDown);
+  document.addEventListener("click", returnFocusAfterClick);
+  document.addEventListener("change", (event) => {
+    if (event.target.tagName === "SELECT") focusPage();
+  });
 
   $("zoom").addEventListener("change", (e) => {
     state.zoom = Number(e.target.value);

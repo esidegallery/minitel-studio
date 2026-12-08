@@ -183,6 +183,11 @@ Colour index: 0 black, 1 red, 2 green, 3 yellow, 4 blue, 5 magenta, 6 cyan, 7 wh
 STUM1B lists 29 attribute codes: 8 foreground, 8 background, 4 sizes, 2 blink, 2 mask, 2 lining, 2 polarity [S].
 Full-screen mask and unmask are `ESC 23 20 58` and `ESC 23 20 5F` [S].
 
+**Blink rate [C]:** none of our sources give it. The designer shows a blinking character for
+0.5 s, then hides it for 0.5 s (its foreground drawn in the background colour, as for a concealed
+cell), about once a second (`BLINK_SHOWN_S`, `BLINK_HIDDEN_S` in `codes.py`). To be measured on the
+Minitel (HARDWARE.md, capability probe "Blink"). Still images (`mts render`) show the shown phase.
+
 How the emulator treats sequences it does not act on (an emulator choice, not a device fact):
 `ESC [` (the Minitel 1B's ANSI-style CSI) is consumed up to its final byte (0x40–0x7E); PRO1/2/3
 are consumed with their arguments (§14); any other `ESC x` is consumed as two bytes. A C0 control

@@ -43,8 +43,8 @@ for (const e of job.edits) {
       const [, row, col, props] = op;
       page.setCell(row, col, makeCell(spec, props));
     } else {
-      const [, x, y, on, fg, bg] = op;
-      page.setMosaicPixel(x, y, on, fg, bg);
+      const [, x, y, on, fg, bg, blink] = op;
+      page.setMosaicPixel(x, y, on, fg, bg, blink ?? null);
     }
   }
   out.edits.push(page.toDict().layers);

@@ -83,13 +83,15 @@ def test_renderer_draws_the_same_pixels_as_python(tmp_path: Path) -> None:
     renders, expected = [], []
     for name, screen, row0 in _screens():
         first = STATUS_ROW if row0 else FIRST_ROW
-        for grey in (True, False):
+        # Both phases of a blink, in grey and in colour (PROTOCOL.md §9 [C]).
+        for grey, hidden in ((True, False), (False, False), (True, True)):
             renders.append({
                 "layers": grid_layers(screen.grid[first:]),
                 "firstRow": first,
-                "options": {"grey": grey, "reveal": screen.reveal},
+                "options": {"grey": grey, "reveal": screen.reveal, "blinkHidden": hidden},
             })
-            expected.append((f"{name} grey={grey}", render_rgb(screen, grey=grey, show_row0=row0)))
+            expected.append((f"{name} grey={grey} blinkHidden={hidden}",
+                             render_rgb(screen, grey=grey, show_row0=row0, blink_hidden=hidden)))
     got = run_js(tmp_path, renders, [])["renders"]
     for (name, (width, height, rgb)), js in zip(expected, got, strict=True):
         assert (js["width"], js["height"]) == (width, height), name
@@ -124,8 +126,9 @@ def test_model_edits_match_python(tmp_path: Path) -> None:
                 on = rng.random() < 0.7
                 fg = rng.choice([None, rng.randrange(8)])
                 bg = rng.choice([None, rng.randrange(8)])
-                page.set_mosaic_pixel(x, y, on, fg, bg)
-                ops.append(["px", x, y, on, fg, bg])
+                blink = rng.choice([None, False, True])
+                page.set_mosaic_pixel(x, y, on, fg, bg, blink)
+                ops.append(["px", x, y, on, fg, bg, blink])
         edits.append({"ops": ops})
         expected.append(page_to_dict(page)["layers"])
     got = run_js(tmp_path, [], edits)["edits"]

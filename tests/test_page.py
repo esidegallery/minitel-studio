@@ -13,7 +13,8 @@ from minitel_studio.emulator.interpreter import ERROR_GLYPH, emulate
 from minitel_studio.page.compiler import compile_page, write_order
 from minitel_studio.page.io import PageFormatError, dumps, load, loads, page_to_dict, save
 from minitel_studio.page.model import Page, mosaic_char
-from minitel_studio.videotex.codes import Colour, Size
+from minitel_studio.emulator.render import render_rgb
+from minitel_studio.videotex.codes import C0, CELL_HEIGHT, CELL_WIDTH, FIRST_ROW, Attr, Colour, Size
 
 ROUND_TRIP_PAGES = 2000
 CHUNK = 250
@@ -92,6 +93,49 @@ def test_mosaic_pixel_on_text_keeps_colours_and_off_does_nothing() -> None:
     assert page[1, 1].ch == "A"
     page.set_mosaic_pixel(0, 0, True)
     assert page[1, 1] == Cell(mosaic_char(1), MODE_MOSAIC, Colour.GREEN, Colour.BLUE)
+
+
+def test_blink_round_trip_through_compiler_and_emulator() -> None:
+    """Blink on text, on a double-size character and on brushed mosaics: the compiler sends
+    ESC 48 / ESC 49 (PROTOCOL.md §9) and the emulator puts blink back on exactly those cells."""
+    page = Page()
+    col = page.set_text(3, 1, "Blink", blink=True)
+    page.set_text(3, col, "Steady")  # straight after: no US in between, so ESC 49 is needed
+    page.set_text(8, 1, "BIG", blink=True, size=Size.DOUBLE)
+    for x in range(6):
+        page.set_mosaic_pixel(x, 30, True, fg=Colour.WHITE, blink=True)  # the brush with Blink on
+    page.set_mosaic_pixel(20, 30, True, fg=Colour.WHITE)
+    data = compile_page(page).data
+    assert bytes([C0.ESC, Attr.BLINK_ON]) in data
+    assert bytes([C0.ESC, Attr.BLINK_OFF]) in data
+    back = round_trip(page)
+    assert back.same_cells(page)
+    assert [back[3, c].blink for c in range(1, 7)] == [True] * 5 + [False]
+    assert back[8, 1].blink and back[8, 1].size == Size.DOUBLE
+    assert all(back[11, c].blink and back[11, c].mode == MODE_MOSAIC for c in range(1, 4))
+    assert not back[11, 11].blink
+    # Turning a pixel on with blink unset keeps the cell's blink.
+    page.set_mosaic_pixel(1, 31, True)
+    assert page[11, 1].blink
+
+
+def test_blinking_cells_hide_in_the_other_phase() -> None:
+    page = Page()
+    page.set_text(3, 1, "B", blink=True)
+    page.set_text(3, 3, "S")
+    screen = page.to_screen()
+    width, _, shown = render_rgb(screen)
+    _, _, hidden = render_rgb(screen, blink_hidden=True)
+
+    def cell_pixels(rgb: bytes, row: int, col: int) -> bytes:
+        top = (row - FIRST_ROW) * CELL_HEIGHT
+        x0 = (col - 1) * CELL_WIDTH
+        return b"".join(rgb[((top + y) * width + x0) * 3 : ((top + y) * width + x0 + CELL_WIDTH) * 3]
+                        for y in range(CELL_HEIGHT))
+
+    assert cell_pixels(shown, 3, 1) != cell_pixels(hidden, 3, 1)
+    assert set(cell_pixels(hidden, 3, 1)) == {0}  # only the black background is left
+    assert cell_pixels(shown, 3, 3) == cell_pixels(hidden, 3, 3)  # steady cells do not change
 
 
 def test_clear_and_screen_conversion() -> None:

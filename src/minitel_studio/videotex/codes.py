@@ -92,6 +92,13 @@ class Attr(IntEnum):
 
 
 COLOUR_COUNT = 8
+
+# Blink (ESC 48): a blinking character is shown, then hidden (drawn in its background colour).
+# PROTOCOL.md §9 [C]: no source gives the rate; about once a second, half shown and half hidden,
+# until it is measured on the Minitel (HARDWARE.md).
+BLINK_SHOWN_S = 0.5
+BLINK_HIDDEN_S = 0.5
+
 ESC_CSI = 0x5B  # ESC [ ...: ANSI-style sequence on the Minitel 1B; consumed (PROTOCOL.md §9 note)
 CSI_FINAL_FIRST = 0x40  # a CSI sequence ends with a byte in 0x40..0x7E
 CSI_FINAL_LAST = 0x7E

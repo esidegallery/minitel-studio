@@ -146,11 +146,29 @@ class Cdp:
         await self.mouse("mouseReleased", x1, y1)
 
     async def key(self, key: str) -> None:
-        text = key if len(key) == 1 else ""
-        code = {"Enter": 13, "Backspace": 8}.get(key, 0)
+        """Press and release one key, as a real keyboard would: with its key code, so that the
+        browser's own actions (Space ticks a focused checkbox, Enter clicks a button) happen."""
+        named = {"Enter": (13, "Enter", "\r"), "Backspace": (8, "Backspace", ""),
+                 " ": (32, "Space", " "), "Escape": (27, "Escape", ""), "Tab": (9, "Tab", "")}
+        if key in named:
+            vk, code, text = named[key]
+        elif len(key) == 1 and key.isascii() and key.isalnum():
+            vk = ord(key.upper())
+            code, text = (f"Digit{key}" if key.isdigit() else f"Key{key.upper()}"), key
+        else:
+            vk, code, text = 0, "", key if len(key) == 1 else ""
         for kind in ("keyDown", "keyUp"):
-            await self.send("Input.dispatchKeyEvent", type=kind, key=key,
-                            text=text if kind == "keyDown" else "", windowsVirtualKeyCode=code)
+            await self.send("Input.dispatchKeyEvent", type=kind, key=key, code=code,
+                            text=text if kind == "keyDown" else "", windowsVirtualKeyCode=vk,
+                            nativeVirtualKeyCode=vk)
+
+    async def click(self, selector: str) -> None:
+        """A real mouse click in the middle of the element (unlike element.click() in JS, this
+        moves keyboard focus the way a user's click does)."""
+        r = await self.rect(selector)
+        x, y = r["x"] + r["width"] / 2, r["y"] + r["height"] / 2
+        await self.mouse("mousePressed", x, y)
+        await self.mouse("mouseReleased", x, y, buttons=0)
 
     async def rect(self, selector: str) -> dict:
         return await self.js(

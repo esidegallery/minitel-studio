@@ -498,3 +498,26 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   filters let that carrier through and the recording no longer decodes (checked), hence the long
   ones; the FFT keeps a 49 s recording to about 2 s. The live receiver (a later phase) stays in
   the package and will be designed for streaming, not borrowed from this.
+
+## 2026-12-08: Blinking is drawn by one shared clock; only blinking cells are redrawn
+- **Decision:** `renderer.js` draws either phase of a blink (`blinkHidden`: the glyph in the
+  background colour, as a concealed cell). `blink.js` holds one timer, driven by the wall clock
+  (0.5 s shown, 0.5 s hidden, from `/api/spec`), that calls the editor and the Virtual Minitel at
+  each change of phase. Each redraws only its blinking cells (clipped), with the editor's grid
+  and caret over them. `render_rgb(blink_hidden=True)` draws the hidden phase in Python, so the
+  node test checks both phases pixel for pixel; `render_png` always shows the shown phase.
+- **Why:** blink was already stored, compiled and emulated correctly, but nothing drew it
+  changing, and the brush did not apply it. A wall-clock phase keeps the two views in step
+  and lets a test know which phase it is looking at. The rate is a [C] assumption until it is
+  measured (PROTOCOL.md §9).
+
+## 2026-12-08: Keyboard focus goes back to the page after a click on a control
+- **Decision:** a click on any button, checkbox, swatch or palette tile hands keyboard focus
+  back to the canvas (a select, once a choice is made). The caret does not move. If a control
+  still has focus when a key is pressed and the caret is placed, the key goes to the page and
+  focus moves to the canvas before the key-up, so Space and Enter type instead of clicking the
+  control again. Exceptions: the page-name box keeps focus while edited, and a control reached
+  with Tab (`:focus-visible`) keeps its usual keys.
+- **Why:** the old key handler ignored every key while an `<input>` had focus, and a ticked
+  checkbox is an input, so typing stopped after "Inverse". Handing focus back is what drawing
+  programs do; keeping Tab-reached controls usable avoids breaking keyboard-only use.

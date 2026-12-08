@@ -52,10 +52,12 @@ function glyphRows(spec, ch) {
 }
 
 // Draw `rows` (arrays of cells for screen rows firstRow, firstRow+1, ...) into RGBA pixels.
-// options: grey (default true), reveal (show concealed cells; default false).
+// options: grey (default true), reveal (show concealed cells; default false), blinkHidden (draw
+// the hidden phase of blinking cells: their glyph in the background colour; default false).
 export function renderCells(spec, rows, firstRow, options = {}) {
   const grey = options.grey !== false;
   const reveal = !!options.reveal;
+  const blinkHidden = !!options.blinkHidden;
   const g = spec.geometry;
   const cw = g.cellWidth;
   const ch = g.cellHeight;
@@ -92,7 +94,7 @@ export function renderCells(spec, rows, firstRow, options = {}) {
     let fg = cell.fg;
     let bg = cell.bg;
     if (cell.inverse && cell.mode !== MODE_MOSAIC) [fg, bg] = [bg, fg];
-    return [fg, bg, !(cell.conceal && !reveal)];
+    return [fg, bg, !(cell.conceal && !reveal) && !(cell.blink && blinkHidden)];
   }
 
   // The glyph as rows of booleans, (ch*hf) x (cw*wf), underline included.
@@ -189,6 +191,29 @@ export function renderCells(spec, rows, firstRow, options = {}) {
     }
   }
   return { width, height, data };
+}
+
+// The cells whose pixels change when blinking cells hide: [row, col] for every blinking cell, and
+// for every cell a blinking double-size character covers. Covered cells do not blink themselves:
+// their anchor does. Only these are redrawn on each blink.
+export function blinkingCells(spec, rows, firstRow) {
+  const g = spec.geometry;
+  const out = [];
+  rows.forEach((row, i) => {
+    const r = firstRow + i;
+    row.forEach((cell, j) => {
+      const c = g.firstCol + j;
+      if (cell.mode !== MODE_COVERED) {
+        if (cell.blink) out.push([r, c]);
+        return;
+      }
+      const [dr, dc] = anchorOffset(spec, cell.size);
+      const anchorRow = rows[r + dr - firstRow];
+      const anchor = anchorRow && anchorRow[c + dc - g.firstCol];
+      if (anchor && anchor.blink && isAnchor(spec, anchor)) out.push([r, c]);
+    });
+  });
+  return out;
 }
 
 // One cell on its own (for the palettes): an image cellWidth x cellHeight, drawn by renderCells.
