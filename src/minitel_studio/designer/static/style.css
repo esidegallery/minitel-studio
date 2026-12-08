@@ -82,14 +82,14 @@ main { flex: 1; display: flex; min-height: 0; }
 .glyph.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 
 .vm {
-  position: fixed; right: 320px; bottom: 40px; z-index: 5;
+  position: fixed; left: 0; top: 0; z-index: 5;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
 }
 .vm-title { display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: move; user-select: none; }
 .vm-title span { font-weight: 600; }
 .vm-title progress { flex: 1; height: 6px; }
-.vm-title button { padding: 0 8px; }
+.vm-title button, .vm-title select { padding: 0 6px; }
 #vm-canvas { display: block; margin: 0 8px 8px; }
 
 .popover {

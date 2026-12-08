@@ -47,11 +47,12 @@ NODE = _node()
 pytestmark = pytest.mark.skipif(NODE is None, reason=f"needs node {MIN_NODE}+ on PATH")
 
 
-def run_js(tmp_path: Path, renders: list[dict], edits: list[dict]) -> dict:
+def run_js(tmp_path: Path, renders: list[dict], edits: list[dict], cells: list[dict] = ()) -> dict:
     job = tmp_path / "job.json"
     out = tmp_path / "out.json"
     job.write_text(
-        json.dumps({"spec": editor_spec("test"), "renders": renders, "edits": edits}),
+        json.dumps({"spec": editor_spec("test"), "renders": renders, "edits": edits,
+                    "cells": list(cells)}),
         encoding="utf-8",
     )
     result = subprocess.run(
@@ -130,3 +131,38 @@ def test_model_edits_match_python(tmp_path: Path) -> None:
     got = run_js(tmp_path, [], edits)["edits"]
     for i, (want, js) in enumerate(zip(expected, got, strict=True)):
         assert js == want, f"edit sequence {i} differs"
+
+
+def test_palette_tiles_draw_the_cell(tmp_path: Path) -> None:
+    """renderCell (the palette tiles) draws one cell exactly as Python draws it on the screen,
+    and a full-block mosaic in white really is white (the tiles were once blank)."""
+    from minitel_studio.emulator.cell import MODE_MOSAIC
+    from minitel_studio.emulator.screen import Screen
+    from minitel_studio.page.model import mosaic_char
+    from minitel_studio.videotex.codes import CELL_HEIGHT, CELL_WIDTH, COLS
+
+    cells = [
+        Cell(mosaic_char(63), MODE_MOSAIC, 7, 0),
+        Cell(mosaic_char(63), MODE_MOSAIC, 7, 0, underline=True),
+        Cell(mosaic_char(21), MODE_MOSAIC, 3, 4),
+        Cell("A"),
+        Cell("é", fg=6, bg=1),
+        Cell("£", inverse=True),
+    ]
+    got = run_js(tmp_path, [], [], [{"cell": _props(c), "options": {"grey": True}} for c in cells])
+    for cell, js in zip(cells, got["cells"], strict=True):
+        screen = Screen()
+        screen[2, 1] = cell
+        width, _, rgb = render_rgb(screen)
+        row = 2 - FIRST_ROW
+        want = b"".join(
+            rgb[((row * CELL_HEIGHT + y) * width) * 3 : ((row * CELL_HEIGHT + y) * width + CELL_WIDTH) * 3]
+            for y in range(CELL_HEIGHT)
+        )
+        assert (js["width"], js["height"]) == (CELL_WIDTH, CELL_HEIGHT)
+        assert base64.b64decode(js["rgb"]) == want, cell
+        assert width == COLS * CELL_WIDTH
+    full_block = base64.b64decode(got["cells"][0]["rgb"])
+    assert full_block == b"\xff" * len(full_block)  # every pixel white
+    letter = base64.b64decode(got["cells"][3]["rgb"])
+    assert b"\xff\xff\xff" in letter and b"\x00\x00\x00" in letter

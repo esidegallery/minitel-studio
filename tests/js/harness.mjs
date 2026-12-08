@@ -6,12 +6,12 @@ import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 
 const [jsDir, jobPath, outPath] = process.argv.slice(2);
-const { renderCells, cellsFromLayers } = await import(pathToFileURL(join(jsDir, "renderer.js")).href);
+const { renderCell, renderCells, cellsFromLayers } = await import(pathToFileURL(join(jsDir, "renderer.js")).href);
 const { Page, makeCell } = await import(pathToFileURL(join(jsDir, "model.js")).href);
 
 const job = JSON.parse(readFileSync(jobPath, "utf8"));
 const spec = job.spec;
-const out = { renders: [], edits: [] };
+const out = { renders: [], edits: [], cells: [] };
 
 for (const r of job.renders) {
   const rows = cellsFromLayers(spec, r.layers);
@@ -23,6 +23,17 @@ for (const r of job.renders) {
     rgb[j + 2] = data[i + 2];
   }
   out.renders.push({ width, height, rgb: rgb.toString("base64") });
+}
+
+for (const c of job.cells || []) {
+  const { width, height, data } = renderCell(spec, makeCell(spec, c.cell), c.options);
+  const rgb = Buffer.alloc(width * height * 3);
+  for (let i = 0, j = 0; i < data.length; i += 4, j += 3) {
+    rgb[j] = data[i];
+    rgb[j + 1] = data[i + 1];
+    rgb[j + 2] = data[i + 2];
+  }
+  out.cells.push({ width, height, rgb: rgb.toString("base64") });
 }
 
 for (const e of job.edits) {

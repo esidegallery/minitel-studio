@@ -11,6 +11,7 @@ import {
   mosaicBits,
   mosaicChar,
   palette,
+  renderCell,
   renderCells,
 } from "./renderer.js";
 import { Page, delimiterZone, isDelimiter, makeCell, sameCell, sameZone, zoneOf } from "./model.js";
@@ -44,6 +45,8 @@ const state = {
   caret: null, // {row, col, startCol}
   hover: null,
   zoom: 2,
+  vmScale: 2,
+  vmMoved: false,
   grid: false,
   grey: true,
   warnings: [],
@@ -66,6 +69,7 @@ async function start() {
   document.title = `Minitel Studio ${spec.version}`;
   buildSwatches();
   buildGlyphPalettes();
+  updatePanel(); // paints the swatches and every palette tile, now that they all exist
   bindUi();
   setTool("text");
   resizeCanvas();
@@ -185,21 +189,6 @@ function outlineCell(ctx, row, col, colour, w = 1, h = 1, width = 1) {
   );
 }
 
-// One cell drawn by the shared renderer, for the palettes.
-function cellImage(cell) {
-  const g = spec.geometry;
-  const row = new Array(g.cols).fill(page ? page.blank : makeCell(spec));
-  row[0] = cell;
-  const full = renderCells(spec, [row], g.firstRow, { grey: state.grey });
-  const w = g.cellWidth;
-  const h = g.cellHeight;
-  const data = new Uint8ClampedArray(w * h * 4);
-  for (let y = 0; y < h; y++) {
-    data.set(full.data.subarray(y * full.width * 4, (y * full.width + w) * 4), y * w * 4);
-  }
-  return { width: w, height: h, data };
-}
-
 // --- palettes -------------------------------------------------------------------------------
 
 function buildSwatches() {
@@ -223,7 +212,6 @@ function buildSwatches() {
       box.append(button);
     }
   }
-  updatePanel();
 }
 
 function buildGlyphPalettes() {
@@ -268,7 +256,7 @@ function redrawGlyphs() {
       bg: state.bg,
       underline: button.dataset.mode === MODE_MOSAIC && state.separated,
     });
-    paint(button.querySelector("canvas"), cellImage(cell), 2);
+    paint(button.querySelector("canvas"), renderCell(spec, cell, { grey: state.grey }), 2);
     button.classList.toggle("active", button.dataset.mode === MODE_MOSAIC && button.dataset.ch === state.mosaic);
   }
 }
@@ -832,30 +820,99 @@ function drawVirtualMinitel() {
   const frame = state.vmFrame;
   if (!frame) return;
   const canvas = $("vm-canvas");
-  const scale = 2;
+  const scale = state.vmScale;
   const rows = cellsFromLayers(spec, frame.layers);
   const image = renderCells(spec, rows, spec.geometry.statusRow, { grey: state.grey, reveal: frame.reveal });
-  if (canvas.width !== image.width * scale) {
-    canvas.width = image.width * scale;
-    canvas.height = image.height * scale;
+  const width = Math.round(image.width * scale);
+  const height = Math.round(image.height * scale);
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
   }
   paint(canvas, image, scale);
+  $("vm-scale").value = String(scale);
   $("vm-progress").value = frame.progress;
 }
 
 async function sendToEmulator(body) {
   try {
     await postJSON("/api/emulator/send", body);
-    $("vm").hidden = false;
+    showVirtualMinitel();
   } catch (e) {
     toast(`Cannot send to the emulator: ${e.message}`, true);
   }
 }
 
+// The Virtual Minitel opens beside the page canvas, never on top of it: to its right if there is
+// room before the side panel, else below it, at the largest scale that fits (2, 1.5 or 1).
+// Only if neither fits does it float bottom-right. Once dragged, it stays where it was put.
+const VM_SCALES = [2, 1.5, 1];
+const VM_GAP = 16;
+
+function vmSize(scale) {
+  const g = spec.geometry;
+  const title = $("vm").querySelector(".vm-title").offsetHeight || 30;
+  return {
+    width: Math.round(g.cols * g.cellWidth * scale) + 18, // canvas margins and border
+    height: Math.round(g.rows * g.cellHeight * scale) + title + 10,
+  };
+}
+
+function placeVirtualMinitel() {
+  const panel = $("vm");
+  if (panel.hidden) return;
+  if (state.vmMoved) {
+    keepOnScreen(panel);
+    return;
+  }
+  const canvas = $("canvas-wrap").getBoundingClientRect();
+  const sideLeft = document.querySelector(".side").getBoundingClientRect().left;
+  const bottom = document.querySelector(".status").getBoundingClientRect().top;
+  const hint = $("tool-hint").getBoundingClientRect();
+  const spots = [
+    { left: canvas.right + VM_GAP, top: canvas.top, maxRight: sideLeft - 8, maxBottom: bottom - 8 },
+    { left: canvas.left, top: Math.max(canvas.bottom, hint.bottom) + VM_GAP / 2, maxRight: sideLeft - 8,
+      maxBottom: bottom - 8 },
+  ];
+  let chosen = null;
+  for (const scale of VM_SCALES) {
+    const size = vmSize(scale);
+    const spot = spots.find((s) => s.left + size.width <= s.maxRight && s.top + size.height <= s.maxBottom);
+    if (spot) {
+      chosen = { scale, left: spot.left, top: spot.top };
+      break;
+    }
+  }
+  if (!chosen) {
+    const size = vmSize(1);
+    chosen = { scale: 1, left: window.innerWidth - size.width - 12, top: bottom - size.height - 8 };
+  }
+  state.vmScale = chosen.scale;
+  panel.style.left = `${Math.max(0, chosen.left)}px`;
+  panel.style.top = `${Math.max(0, chosen.top)}px`;
+  panel.style.right = "auto";
+  panel.style.bottom = "auto";
+  drawVirtualMinitel();
+}
+
+function showVirtualMinitel() {
+  const wasHidden = $("vm").hidden;
+  $("vm").hidden = false;
+  if (wasHidden) placeVirtualMinitel();
+}
+
+function keepOnScreen(panel) {
+  const r = panel.getBoundingClientRect();
+  const left = Math.min(Math.max(0, r.left), Math.max(0, window.innerWidth - 60));
+  const top = Math.min(Math.max(0, r.top), Math.max(0, window.innerHeight - 40));
+  panel.style.left = `${left}px`;
+  panel.style.top = `${top}px`;
+}
+
 function makeDraggable(panel, handle) {
   let start = null;
   handle.addEventListener("pointerdown", (event) => {
-    if (event.target.tagName === "BUTTON") return;
+    if (event.target.tagName === "BUTTON" || event.target.tagName === "SELECT") return;
     const rect = panel.getBoundingClientRect();
     start = { x: event.clientX - rect.left, y: event.clientY - rect.top };
     handle.setPointerCapture(event.pointerId);
@@ -866,8 +923,12 @@ function makeDraggable(panel, handle) {
     panel.style.top = `${Math.max(0, event.clientY - start.y)}px`;
     panel.style.right = "auto";
     panel.style.bottom = "auto";
+    state.vmMoved = true;
   });
-  handle.addEventListener("pointerup", () => { start = null; });
+  handle.addEventListener("pointerup", () => {
+    start = null;
+    keepOnScreen(panel);
+  });
 }
 
 // --- the real Minitel -----------------------------------------------------------------------
@@ -978,7 +1039,11 @@ function bindUi() {
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   document.addEventListener("keydown", keyDown);
 
-  $("zoom").addEventListener("change", (e) => { state.zoom = Number(e.target.value); resizeCanvas(); });
+  $("zoom").addEventListener("change", (e) => {
+    state.zoom = Number(e.target.value);
+    resizeCanvas();
+    placeVirtualMinitel();
+  });
   $("grid").addEventListener("change", (e) => { state.grid = e.target.checked; draw(); });
   $("greyscale").addEventListener("change", (e) => {
     state.grey = e.target.checked;
@@ -1022,6 +1087,12 @@ function bindUi() {
     await sendToMinitel({ testcard: true }, "the test card");
   });
   $("vm-close").addEventListener("click", () => { $("vm").hidden = true; });
+  $("vm-scale").addEventListener("change", (e) => {
+    state.vmScale = Number(e.target.value);
+    drawVirtualMinitel();
+    keepOnScreen($("vm"));
+  });
+  window.addEventListener("resize", placeVirtualMinitel);
   makeDraggable($("vm"), document.querySelector(".vm-title"));
   $("st-warnings").addEventListener("click", () => { $("warnings").hidden = !$("warnings").hidden; });
 

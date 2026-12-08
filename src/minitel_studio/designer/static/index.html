@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>Minitel Studio</title>
+  <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="/static/style.css">
   <script type="module" src="/static/js/editor.js"></script>
@@ -81,8 +82,13 @@
 
   <div id="vm" class="vm" hidden>
     <div class="vm-title">
-      <span>Virtual Minitel</span>
+      <span title="Drag here to move">Virtual Minitel</span>
       <progress id="vm-progress" max="1" value="1"></progress>
+      <select id="vm-scale" aria-label="Virtual Minitel size" title="Size">
+        <option value="1">1×</option>
+        <option value="1.5">1.5×</option>
+        <option value="2">2×</option>
+      </select>
       <button id="vm-close" title="Hide the Virtual Minitel" aria-label="Close">×</button>
     </div>
     <canvas id="vm-canvas"></canvas>

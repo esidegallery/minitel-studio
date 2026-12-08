@@ -453,3 +453,24 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   remembers the branch, and switches to main by itself once the branch is deleted.
 - **Checked by CI:** the manual macOS run installs from the commit under test on a clean runner,
   waits for `/api/version` to report that commit, then starts again from the Desktop icon.
+
+## 2026-12-08: A headless-browser test of the designer, over the DevTools protocol
+- **Decision:** `tests/test_designer_browser.py` starts `mts designer`, opens it in headless Edge
+  or Chrome and drives it with the Chrome DevTools protocol, through a small client in
+  `tools/cdp.py` built on aiohttp's websocket client. It checks that the palette tiles have ink
+  and that the Virtual Minitel opens beside the canvas and can be dragged. It skips when no
+  browser is installed. `tools/designer_screenshots.py` uses the same client.
+- **Options considered:** Playwright or Selenium (new dependencies and a browser download);
+  node-only checks (they cannot see the start-up order of the real page).
+- **Why:** the blank-palette bug was invisible to the node checks: every function was right, but
+  the page painted the swatches before the palette tiles existed. Only the real page in a real
+  browser shows that. aiohttp is already a dependency, and GitHub's Windows and macOS runners
+  have Chrome or Edge installed.
+
+## 2026-12-08: The Virtual Minitel opens beside the canvas
+- **Decision:** the Virtual Minitel window opens to the right of the canvas, or below it, at the
+  largest of 2×, 1.5× and 1× that fits without covering the canvas or the side panel. If nothing
+  fits it floats in the bottom-right corner at 1×. Its title bar drags it, a menu sets the size,
+  and once moved by hand it stays where it was put (kept on screen when the window shrinks).
+- **Why:** it covered the page being edited. A docked side panel would take width from the
+  canvas all the time; a floating window that picks a free spot does not.

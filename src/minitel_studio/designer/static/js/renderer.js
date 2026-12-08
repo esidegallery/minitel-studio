@@ -191,6 +191,24 @@ export function renderCells(spec, rows, firstRow, options = {}) {
   return { width, height, data };
 }
 
+// One cell on its own (for the palettes): an image cellWidth x cellHeight, drawn by renderCells.
+// Double-size cells are drawn at normal size here.
+export function renderCell(spec, cell, options = {}) {
+  const g = spec.geometry;
+  const blank = Object.freeze({ ch: " ", mode: MODE_TEXT, fg: spec.defaults.fg, bg: spec.defaults.bg,
+    blink: false, inverse: false, underline: false, conceal: false, size: spec.size.normal });
+  const row = new Array(g.cols).fill(blank);
+  row[0] = cell.mode === MODE_TEXT ? { ...cell, size: spec.size.normal } : cell;
+  const full = renderCells(spec, [row], g.firstRow + 1, options); // one row, below row 1
+  const w = g.cellWidth;
+  const h = g.cellHeight;
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    data.set(full.data.subarray(y * full.width * 4, (y * full.width + w) * 4), y * w * 4);
+  }
+  return { width: w, height: h, data };
+}
+
 // Decode layers (as in .mtp.json, or an emulator frame) into rows of cells.
 export function cellsFromLayers(spec, layers) {
   const f = spec.format.flags;
