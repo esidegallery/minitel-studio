@@ -14,8 +14,10 @@ from minitel_studio.config import AudioConfig, ModemConfig
 from minitel_studio.transport import audio_out
 from minitel_studio.transport.audio_out import Sender, State
 from minitel_studio.transport.devices import (
+    CARD_NOT_FOUND,
     USB_CARD_NAME,
     AudioUnavailable,
+    CardNotFound,
     Device,
     DeviceSnapshot,
     HostApi,
@@ -51,7 +53,6 @@ def test_usb_card_is_found_even_with_an_mme_cut_name() -> None:
     choice = choose_output(WINDOWS, None)
     assert choice.device.index == 3  # the first match, in PortAudio's order (MME first)
     assert choice.why == "USB card"
-    assert choice.warning is None
     assert choice.name() == "Headphones (USB PnP Sound Devic (MME, #3)"
 
 
@@ -68,20 +69,26 @@ def test_config_index_or_name_wins() -> None:
         choose_output(WINDOWS, "nothing like this")
 
 
-def test_falls_back_to_the_default_with_a_warning() -> None:
+def test_never_falls_back_to_the_default_output() -> None:
     snapshot = DeviceSnapshot(
         host_apis=WINDOWS.host_apis,
         devices=[d for d in WINDOWS.devices if "USB" not in d.name],
         default_output=2,
     )
-    choice = choose_output(snapshot, None)
-    assert choice.device.index == 2 and choice.why == "system default"
-    assert USB_CARD_NAME in (choice.warning or "")
+    with pytest.raises(CardNotFound) as caught:
+        choose_output(snapshot, None)
+    assert str(caught.value) == (
+        "Sound card not found: plug in the USB sound card (USB PnP Sound Device), then try again."
+    )
+    # Set explicitly, any output may be used.
+    assert choose_output(snapshot, "realtek").device.index == 2
 
 
 def test_no_outputs_at_all() -> None:
-    with pytest.raises(AudioUnavailable, match="No audio output"):
+    with pytest.raises(CardNotFound):
         choose_output(DeviceSnapshot(host_apis=[], devices=[]), None)
+    with pytest.raises(AudioUnavailable, match="No audio output"):
+        choose_output(DeviceSnapshot(host_apis=[], devices=[]), "anything")
 
 
 @pytest.mark.parametrize(
@@ -132,21 +139,26 @@ def test_states_preamble_then_data_then_mark() -> None:
     assert stream.kwargs["channels"] == 2
     assert stream.kwargs["samplerate"] == 48000
     assert sender.state is State.CONNECTING
+    assert sender.seconds_to_data() == pytest.approx(6.0)
+    stream.pump_seconds(3.0)
+    assert sender.state is State.CONNECTING
+    assert sender.seconds_to_data() == pytest.approx(3.05, abs=0.01)  # with 50 ms of latency
     stream.pump_seconds(3.5)
     assert sender.state is State.CONNECTED
+    assert sender.seconds_to_data() == 0
     assert sender.wait_sent(ticket, timeout=0)
     out = np.concatenate(stream.output)
     assert np.array_equal(out[:, 0], out[:, 1])  # identical channels
     chars = decode(out[:, 0], 48000)
     assert bytes(c.byte for c in chars) == b"\x0cHello"
-    assert chars[0].start / 48000 == pytest.approx(3.0, abs=0.001)
+    assert chars[0].start / 48000 == pytest.approx(6.0, abs=0.001)
 
 
 def test_later_sends_skip_the_preamble_and_keep_the_carrier() -> None:
     sender, sd = make_sender()
     sender.send(b"A")
     (stream,) = sd.streams
-    stream.pump_seconds(4.0)
+    stream.pump_seconds(7.0)
     before = len(stream.output)
     ticket = sender.send(b"BC")
     stream.pump_seconds(0.5)
@@ -179,7 +191,7 @@ def test_wait_sent_returns_when_another_thread_plays_it() -> None:
     sender, sd = make_sender()
     ticket = sender.send(b"AB")
     stream = sd.streams[0]
-    player = threading.Thread(target=lambda: stream.pump_seconds(3.2))
+    player = threading.Thread(target=lambda: stream.pump_seconds(6.2))
     player.start()
     assert sender.wait_sent(ticket, timeout=10)
     player.join()
@@ -195,7 +207,7 @@ def test_hangup_stops_the_stream_and_the_next_send_reconnects() -> None:
     assert not sender.wait_sent(ticket, timeout=0)
     sender.send(b"B")
     assert len(sd.streams) == 2
-    sd.streams[1].pump_seconds(3.2)
+    sd.streams[1].pump_seconds(6.2)
     assert decode_bytes(sd.streams[1].mono(), 48000) == b"B"  # with the preamble again
 
 
@@ -216,8 +228,30 @@ def test_device_rate_and_mono_device() -> None:
     stream = sd.streams[0]
     assert stream.kwargs["samplerate"] == 44100
     assert stream.kwargs["channels"] == 1
-    stream.pump_seconds(3.2, block=441)
+    stream.pump_seconds(6.2, block=441)
     assert decode_bytes(stream.mono(), 44100) == b"Z"
+
+
+def test_a_card_plugged_in_later_is_found_on_the_next_send() -> None:
+    sd = FakeSoundDevice()
+    sd.unplug(USB_CARD_NAME)
+    sd._initialize()  # PortAudio started without the card
+    sender, _ = make_sender(sd)
+    with pytest.raises(CardNotFound, match="plug in the USB sound card"):
+        sender.send(b"A")
+    assert sd.streams == []  # nothing played through the speakers
+    sd.plug(_dev(3, USB_CARD_NAME, 1, 2, 48000.0))  # plugged in while the app runs
+    sender.send(b"A")
+    assert sd.streams[0].kwargs["device"] == 3
+    assert sd.rescans == 3  # once by the test, then once on each send from idle
+
+
+def test_no_rescan_while_a_stream_is_open() -> None:
+    sender, sd = make_sender()
+    sender.send(b"A")
+    sender.send(b"B")  # connected: straight through
+    sender.choose_device(rescan=True)
+    assert sd.rescans == 1
 
 
 def test_underflows_are_counted() -> None:
@@ -270,9 +304,61 @@ def test_mts_send_plays_the_page(
         thread.join()
     out = capsys.readouterr().out
     assert out.startswith("Output device: USB PnP Sound Device (Core Audio, #2)")
-    assert "Sent." in out
-    assert decode_bytes(sd.streams[0].mono(), 48000) == b"\x0cHi"
+    assert "Carrier on. Press Connexion/Fin on the Minitel now… 5 4 3 2 1\n" in out
+    assert out.index("1\nSending p.vdt") < out.index("Sent.")
+    chars = decode(sd.streams[0].mono(), 48000)
+    assert bytes(c.byte for c in chars) == b"\x0cHi"
+    assert chars[0].start / 48000 == pytest.approx(6.0, abs=0.001)  # after the whole lead-in
     assert sd.streams[0].closed
+
+
+def _play_in_background(sd: FakeSoundDevice):
+    stop = threading.Event()
+
+    def player() -> None:
+        while not stop.is_set():
+            if sd.streams and sd.streams[-1].active:
+                sd.streams[-1].pump(4800)
+            else:
+                stop.wait(0.001)
+
+    thread = threading.Thread(target=player)
+    thread.start()
+    return stop, thread
+
+
+def test_mts_send_refuses_without_the_card(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    sd = FakeSoundDevice()
+    sd.unplug(USB_CARD_NAME)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(audio_out, "load_sounddevice", lambda: sd)
+    page = tmp_path / "p.vdt"
+    page.write_bytes(b"\x0cHi")
+    assert cli.main(["send", str(page)]) == cli.EXIT_FAILURE
+    assert CARD_NOT_FOUND in capsys.readouterr().err
+    assert sd.streams == []
+
+
+def test_mts_send_device_option(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    sd = FakeSoundDevice()
+    sd.latency_s = 0.0
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(audio_out, "load_sounddevice", lambda: sd)
+    page = tmp_path / "p.vdt"
+    page.write_bytes(b"\x0cHi")
+    stop, thread = _play_in_background(sd)
+    try:
+        assert cli.main(["send", str(page), "--device", "macbook"]) == cli.EXIT_OK
+        assert cli.main(["send", str(page), "--device", "1"]) == cli.EXIT_OK
+    finally:
+        stop.set()
+        thread.join()
+    assert [s.kwargs["device"] for s in sd.streams] == [1, 1]
+    assert capsys.readouterr().out.count("Output device: MacBook Air Speakers") == 2
 
 
 def test_mts_send_without_audio(

@@ -56,11 +56,22 @@ Record what has actually been seen on the device. Tim fills this in, and Claude 
   - **Connexion/Fin sends `SEP 49`**;
   - the space key is untested.
 
+### 2026-12-08: carrier first (Tim, testing `mvp-editor`, Windows)
+- After pressing **Connexion/Fin**, the Minitel returns to **F** in under a second unless our
+  carrier is **already** playing. So the old flow (press Connexion/Fin, then click OK) cannot work.
+  The flow is now: click OK (the carrier starts), then press Connexion/Fin within 5 s, and the
+  page follows after 6 s of carrier (PROTOCOL.md §4 [V]).
+
 ### MVP checks (to do, from the Mac)
 - [ ] `mts send` / "Send to Minitel" plays to **USB PnP Sound Device** without changing the Mac's
       default output (the device is named in Terminal and in the editor's status bar).
-- [ ] Our own preamble (3.0 s of 1300 Hz, no 2100 Hz tone; PROTOCOL.md §4 [M]) brings the Minitel
-      to **C** when Connexion/Fin is pressed just before sending.
+- [ ] With the card unplugged, Send says "Sound card not found: plug in the USB sound card (USB
+      PnP Sound Device), then try again." and nothing plays through the Mac's speakers. Plugging
+      the card in and clicking Send again works without restarting the app.
+- [ ] Carrier first: click **OK** (the carrier starts and the countdown shows 5, 4, 3, 2, 1),
+      press **Connexion/Fin** during the countdown: the Minitel shows **C** and stays on it, and
+      the page follows after 6 s of carrier (no 2100 Hz tone; PROTOCOL.md §4 [V]).
+- [ ] **Cancel** during the countdown stops the carrier: the Minitel goes back to **F**.
 - [ ] At −3 dBFS with the card's output at 100 % the page displays without SUB error blocks.
       If not, note the output volume that works.
 - [ ] A second send while still connected goes straight through, with no new preamble and no

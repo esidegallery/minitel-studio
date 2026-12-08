@@ -62,6 +62,8 @@ continuous 390 Hz carrier and decodes with zero parity errors (`tests/fixtures/R
 
 1. The user presses **Connexion/Fin**. The Minitel goes "off-hook" and listens.
 2. Within a **40 s** window, the Minitel modem waits for **2100 Hz, then silence, then 1300 Hz** [S].
+   Tim's Minitel 1 does not wait: without a carrier it is back on **F** within about a second
+   (see "Carrier first" below [V]).
 3. Once it locks, the status row shows **C** (connected) instead of **F** (row 0, column 39) [S]. The Minitel starts its 75-baud carrier (390 Hz mark) [C/D].
 4. The server detects that carrier and treats it as session start.
 5. **Hang-up:** when the user presses Connexion/Fin again, the Minitel drops its carrier, and the server should treat about 200 ms or more of no energy at 390/450 Hz as session end. The server can hang up by stopping its own carrier [C/D].
@@ -82,10 +84,18 @@ demodulator:
 | Level | −3.1 dBFS peak |
 
 So step 2 above is not what the Minitel needs here: after Connexion/Fin, a steady 1300 Hz carrier
-alone is enough to reach **C** [V: the hxc one-way test, `docs/HARDWARE.md` 2026-12-03]. Our
-defaults copy the measurement: no tone, no silence, −3 dBFS, except that we send 3.0 s of mark
-rather than 2.0 s, so that the user has time to press Connexion/Fin (a choice, not a protocol
-fact: DECISIONS.md 2026-12-08). STUM1B's 2100 Hz tone
+alone is enough to reach **C** [V: the hxc one-way test, `docs/HARDWARE.md` 2026-12-03].
+
+**Carrier first [V]** (Tim, 2026-12-08, `docs/HARDWARE.md` session log): after Connexion/Fin, his
+Minitel 1 drops back to **F** within about a second unless our 1300 Hz carrier is **already**
+playing. So in practice the 40 s window of step 2 does not apply to it: the carrier must start
+before the key is pressed. (The hxc one-way test fits this: playback starts first, then
+Connexion/Fin.)
+
+Our defaults copy the measurement: no tone, no silence, −3 dBFS, except the length of the mark.
+The carrier starts when the user clicks OK; the user then presses Connexion/Fin within 5 s while
+it plays, and the first byte follows after **6.0 s** of mark (`lead_in_s`, at least 5): a choice,
+not a protocol fact (DECISIONS.md 2026-12-08). STUM1B's 2100 Hz tone
 and silence remain settings (`answer_tone_s`, `answer_silence_s`) in case another set needs them.
 The Minitel also tolerated characters about 3% slower than 1200 baud; we send at exactly 1200.
 

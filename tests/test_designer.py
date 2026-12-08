@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 from demod import decode_bytes
-from fakesd import FakeSoundDevice
+from fakesd import FakeSoundDevice, _dev
 
 from minitel_studio.config import AudioConfig, ModemConfig
 from minitel_studio.designer.server import (
@@ -79,6 +79,8 @@ def test_index_static_version_and_spec(tmp_path: Path) -> None:
             assert "é" in spec["font"]["glyphs"] and "£" in spec["paletteChars"]
             assert [c["name"] for c in spec["colours"]][:2] == ["black", "red"]
             assert spec["greyOrder"] == [0, 4, 1, 5, 2, 6, 3, 7]
+            assert spec["send"] == {"connectWindowS": 5.0, "cardName": "USB PnP Sound Device"}
+            assert spec["blink"] == {"shownMs": 500, "hiddenMs": 500}
             status = await (await client.get("/api/status")).json()
             assert status["device"] == "USB PnP Sound Device (Core Audio, #2)"
             assert status["state"] == "idle"
@@ -212,8 +214,9 @@ def test_send_to_minitel_and_hang_up(tmp_path: Path) -> None:
             body = await r.json()
             assert r.status == 200, body
             assert body["state"] == "connecting"
+            assert body["startsIn"] == pytest.approx(6.0, abs=0.01)  # the carrier plays first
             card = build_test_card("9.9.9+abcdef0")
-            assert body["seconds"] == pytest.approx(3.0 + len(card) / 120, abs=0.1)
+            assert body["seconds"] == pytest.approx(6.0 + len(card) / 120, abs=0.1)
             stream = sd.streams[0]
             stream.pump_seconds(body["seconds"] + 0.2)
             status = await (await client.get("/api/status")).json()
@@ -222,6 +225,38 @@ def test_send_to_minitel_and_hang_up(tmp_path: Path) -> None:
             r = await client.post("/api/minitel/hangup", json={})
             assert (await r.json())["state"] == "idle"
             assert stream.closed
+        finally:
+            await client.close()
+
+    run(go())
+
+
+def test_send_refuses_without_the_card_and_finds_it_once_plugged_in(tmp_path: Path) -> None:
+    async def go() -> None:
+        sd = FakeSoundDevice()
+        sd.unplug("USB PnP Sound Device")
+        sd._initialize()  # the app started without the card
+        designer, _ = make_designer(tmp_path, sd)
+        client = await client_for(designer)
+        message = ("Sound card not found: plug in the USB sound card (USB PnP Sound Device), "
+                   "then try again.")
+        try:
+            status = await (await client.get("/api/status")).json()
+            assert status["device"] is None and status["cardMissing"]
+            assert status["deviceError"] == message
+            r = await client.post("/api/minitel/send", json={"testcard": True})
+            assert r.status == 503 and (await r.json())["error"] == message
+            assert sd.streams == []  # nothing went to the speakers
+
+            sd.plug(_dev(3, "USB PnP Sound Device", 1, 2, 48000.0))
+            found = await (await client.post("/api/minitel/device", json={})).json()
+            assert found["device"] == "USB PnP Sound Device (Core Audio, #3)"
+            assert not found["cardMissing"] and found["state"] == "idle"
+            status = await (await client.get("/api/status")).json()
+            assert status["device"] == found["device"]
+            r = await client.post("/api/minitel/send", json={"testcard": True})
+            assert r.status == 200
+            assert sd.streams[0].kwargs["device"] == 3
         finally:
             await client.close()
 

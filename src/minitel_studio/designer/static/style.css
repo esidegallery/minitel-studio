@@ -119,3 +119,5 @@ main { flex: 1; display: flex; min-height: 0; }
 }
 #st-state.connecting, #st-state.connected { color: #7ddc7d; }
 #st-device.warn { color: var(--warn); }
+.countdown { font-size: 1.1em; }
+.countdown .count { font-size: 2em; font-weight: 700; margin-left: 0.3em; vertical-align: middle; }

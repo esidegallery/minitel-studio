@@ -372,7 +372,8 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 ## 2026-12-07: Output device: the USB card by name, at its own sample rate, "high" latency
 - **Decision:** the sender plays to `device_out` if set, else the first output whose name matches
   "USB PnP Sound Device" (also when MME cuts it to 31 characters), else the system default with a
-  warning. It always passes the device index to PortAudio, so the Mac's or PC's default output is
+  warning. (Superseded 2026-12-08: no fallback to the system default; see "Refuse to send without
+  the USB card".) It always passes the device index to PortAudio, so the Mac's or PC's default output is
   never touched. The stream runs at the device's own default sample rate, in stereo with the same
   samples in both channels, with PortAudio's "high" latency.
 - **Why:** the friend's Mac must work without editing a config file, and the card's name is known
@@ -475,17 +476,21 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 - **Why:** it covered the page being edited. A docked side panel would take width from the
   canvas all the time; a floating window that picks a free spot does not.
 
-## 2026-12-08: The default lead-in is 3.0 s of mark, not the measured 2.0 s
-- **Decision:** `lead_in_s` defaults to 3.0 s. The rest of the measured preamble is unchanged:
-  no 2100 Hz tone, no silence, −3 dBFS (see "The preamble defaults are the measured hxc ones").
-- **Options considered:** keep 2.0 s, the value in the hxc2001 WAVs that worked; make it longer
-  still.
-- **Why:** with one-way sending, the user presses Connexion/Fin on the Minitel and then clicks
-  OK (or the reverse). The Minitel has to be listening before the first byte arrives, and the
-  hxc WAVs only ever had to work for someone who could start playback and press the key at
-  their own pace. One more second of carrier costs one second per send and covers a slow hand.
-  Only the length of steady mark changes, so the hardware result for the measured preamble
-  still applies. It can be set in `minitel.toml` (`[modem] lead_in_s`).
+## 2026-12-08: The carrier starts first; the lead-in is 6.0 s of mark (replaces the 3.0 s entry)
+- **Decision:** from idle, Send to Minitel asks "1. Click OK. 2. Within 5 seconds, press
+  Connexion/Fin on the Minitel." On OK the carrier starts at once, the editor counts down
+  5, 4, 3, 2, 1 (Cancel hangs up), and the first byte follows after `lead_in_s` = **6.0 s** of
+  1300 Hz mark. `lead_in_s` must be at least `CONNECT_WINDOW_S` = 5 s (checked when the config is
+  loaded). `mts send` does the same in the terminal. Sends while connected are unchanged.
+  Tone, silence and level stay as measured from the hxc WAVs.
+- **Options considered:** the earlier flow (press Connexion/Fin, then OK, 3.0 s of mark), which
+  Tim found cannot work; looping the answer sequence until the Minitel answers (needs the
+  receiver, a later phase); a longer window.
+- **Why:** Tim's Minitel drops back to F within about a second of Connexion/Fin unless our carrier
+  is already playing (PROTOCOL.md §4 [V], HARDWARE.md 2026-12-08). So the carrier must come first.
+  Five seconds is enough to reach the Minitel and press the key; the sixth second lets it settle
+  on the carrier before data arrives, whenever in the window the key was pressed. The hxc WAVs'
+  2.0 s worked because their users started playback first, exactly this order.
 
 ## 2026-12-08: The test demodulator also decodes 75 baud; Tim's keyboard recording is a fixture
 - **Decision:** `tests/demod.py` takes a channel: `DOWN` (1200 baud, 1300/2100 Hz) or `UP`
@@ -521,3 +526,26 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 - **Why:** the old key handler ignored every key while an `<input>` had focus, and a ticked
   checkbox is an input, so typing stopped after "Inverse". Handing focus back is what drawing
   programs do; keeping Tab-reached controls usable avoids breaking keyboard-only use.
+
+## 2026-12-08: Refuse to send without the USB card; look for it again on every send
+- **Decision:** with `device_out` unset, the only output used is one named like "USB PnP Sound
+  Device". If there is none, Send to Minitel, Send test card and `mts send` stop with "Sound card
+  not found: plug in the USB sound card (USB PnP Sound Device), then try again." and play
+  nothing. `device_out` in `minitel.toml`, or `mts send --device`, chooses another output on
+  purpose. Each send from idle looks for the card again: the editor asks the server
+  (`POST /api/minitel/device`) before showing the dialog, and the sender looks again when it
+  opens its stream.
+- **Why:** falling back to the default output sent a loud modem tone through the laptop's
+  speakers and could never reach the Minitel. The friend should be able to plug the card in and
+  click Send again, without a restart.
+
+## 2026-12-08: Finding a card plugged in later: restart PortAudio (a private sounddevice call)
+- **Decision:** before choosing the device for a new connection, `rescan_devices()` calls
+  `sounddevice._terminate()` then `sounddevice._initialize()`, only when no stream is open. If the
+  module lacks them (an older version, or the tests' stand-in), the list is left as it is.
+- **Options considered:** restart the app (what MAC-SETUP.md used to say); poll the OS's own
+  device APIs (Core Audio, WASAPI), which needs native code per OS.
+- **Why:** PortAudio reads the device list once, at start-up, and has no hot-plug support, so a
+  card plugged in later is invisible until the library restarts. These two functions are private
+  but have been stable for years and are the usual way to do this with sounddevice; the call is
+  isolated in one function and guarded, so a future change would only bring back the restart.

@@ -178,6 +178,58 @@ async def check_blink(url: str) -> None:
         assert not page.exceptions, page.exceptions
 
 
+MODAL_TEXT = "document.getElementById('modal').hidden ? null : document.getElementById('modal-body').innerText"
+
+
+async def check_send_flow(url: str) -> None:
+    async with cdp.browser(BROWSER, url) as page:
+        await ready(page)
+        await page.js(cdp.MINITEL_STUB)
+
+        # The card is missing: a clear message, and nothing is sent.
+        await page.js("stub.card = false")
+        await page.click("#btn-minitel")
+        await page.wait_for("!document.getElementById('modal').hidden")
+        assert await page.js(MODAL_TEXT) == (
+            "Sound card not found: plug in the USB sound card (USB PnP Sound Device), then try again.")
+        await page.click("#modal-ok")
+        assert await page.js("calls") == ["device"]
+        await page.wait_for("document.getElementById('st-device').textContent === 'Audio: USB sound card not found'")
+
+        # With the card: OK first, then the carrier starts at once and the countdown runs.
+        await page.js("stub.card = true; calls.length = 0")
+        await page.click("#btn-minitel")
+        await page.wait_for("!document.getElementById('modal').hidden")
+        text = await page.js(MODAL_TEXT)
+        assert "Click OK.\nWithin 5 seconds, press Connexion/Fin on the Minitel." in text, text
+        assert await page.js("calls") == ["device"], "sent before OK"
+        await page.click("#modal-ok")
+        await page.wait_for("calls.includes('send')")
+        await page.wait_for("(document.getElementById('modal-body').innerText || '').includes('now…')")
+        assert await page.js(MODAL_TEXT) == "Press Connexion/Fin on the Minitel now… 5"
+        assert await page.js("document.getElementById('modal-ok').hidden")
+        await page.wait_for("document.getElementById('modal-body').innerText.endsWith('4')", timeout=3)
+        await page.key(" ")  # Space or Enter must not press Cancel
+        await page.key("Enter")
+        assert await page.js("calls.at(-1)") == "send"
+        await page.click("#modal-cancel")
+        await page.wait_for("calls.at(-1) === 'hangup'")
+        assert await page.js("document.getElementById('modal').hidden")
+
+        # Left to run: the countdown closes when the page starts (a short lead-in here).
+        await page.js("stub.startsIn = 1.2; calls.length = 0")
+        await page.click("#btn-testcard")
+        await page.wait_for("!document.getElementById('modal').hidden")
+        await page.click("#modal-ok")
+        await page.wait_for("(document.getElementById('modal-body').innerText || '').includes('now…')")
+        await page.wait_for("document.getElementById('toast').textContent.startsWith('Sending')", timeout=5)
+        assert await page.js("document.getElementById('modal').hidden")
+        assert await page.js("calls") == ["device", "send"]
+        toast = await page.js("document.getElementById('toast').textContent")
+        assert toast == "Sending the test card: 449 bytes, about 4 s.", toast
+        assert not page.exceptions, page.exceptions
+
+
 def run_in_designer(tmp_path: Path, check) -> None:
     pages = tmp_path / "pages"
     pages.mkdir()
@@ -196,3 +248,7 @@ def test_typing_carries_on_after_side_panel_clicks(tmp_path: Path) -> None:
 
 def test_blinking_cells_blink_in_the_editor_and_the_virtual_minitel(tmp_path: Path) -> None:
     run_in_designer(tmp_path, check_blink)
+
+
+def test_send_to_minitel_starts_the_carrier_then_counts_down(tmp_path: Path) -> None:
+    run_in_designer(tmp_path, check_send_flow)

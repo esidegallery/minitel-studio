@@ -24,6 +24,11 @@ class AudioUnavailable(Exception):
     """sounddevice or PortAudio cannot be used. The message is user-facing, with a fix."""
 
 
+class CardNotFound(AudioUnavailable):
+    """No output device is named like the USB card, and ``device_out`` is not set: we refuse to
+    play to anything else (a laptop's speakers) rather than send the page nowhere useful."""
+
+
 def load_sounddevice() -> ModuleType:
     """Import and return ``sounddevice``, or raise :class:`AudioUnavailable` with advice."""
     try:
@@ -82,6 +87,24 @@ class DeviceSnapshot:
 
 def _index_or_none(value: Any) -> int | None:
     return value if isinstance(value, int) and value >= 0 else None
+
+
+def rescan_devices(sd: ModuleType) -> None:
+    """Make PortAudio list the devices again, so a card plugged in since start-up is seen.
+
+    PortAudio reads the device list once, when it starts, and has no hot-plug support; the only
+    way to refresh it is to stop and restart the library. ``sounddevice`` does that with its
+    ``_terminate``/``_initialize`` functions (private, but stable since 0.3 and the documented
+    workaround; DECISIONS.md 2026-12-08). Only call this with no stream open."""
+    terminate = getattr(sd, "_terminate", None)
+    initialize = getattr(sd, "_initialize", None)
+    if terminate is None or initialize is None:
+        return  # an older or a stand-in module: keep the list it has
+    try:
+        terminate()
+        initialize()
+    except Exception as e:  # noqa: BLE001 - PortAudioError, or OSError from the C library
+        raise AudioUnavailable(f"PortAudio could not restart to look for new devices: {e}") from None
 
 
 def query_devices(sd: ModuleType) -> DeviceSnapshot:
@@ -197,8 +220,6 @@ def format_devices(
     out.append("")
     if chosen is not None:
         out.append(f"Minitel output ({chosen.why}): {chosen.name()}")
-        if chosen.warning:
-            out.append(f"Warning: {chosen.warning}")
     elif chosen_error:
         out.append(f"Minitel output: none. {chosen_error}")
     out.append("")
@@ -235,6 +256,9 @@ def format_devices(
 # The USB card used on the Minitel rig, as macOS names it (HARDWARE.md, 2026-12-03). Windows
 # shows it as e.g. "Speakers (USB PnP Sound Device)", which MME may cut short.
 USB_CARD_NAME = "USB PnP Sound Device"
+CARD_NOT_FOUND = (
+    f"Sound card not found: plug in the USB sound card ({USB_CARD_NAME}), then try again."
+)
 _MIN_CUT_MATCH = 8  # a name cut by MME must still show this much of the wanted name
 
 
@@ -242,8 +266,7 @@ _MIN_CUT_MATCH = 8  # a name cut by MME must still show this much of the wanted 
 class OutputChoice:
     device: Device
     host_api: str
-    why: str  # "config", "USB card" or "system default"
-    warning: str | None = None
+    why: str  # "config" or "USB card"
 
     def name(self) -> str:
         return f"{clean_name(self.device.name)} ({self.host_api}, #{self.device.index})"
@@ -266,7 +289,8 @@ def choose_output(
     snapshot: DeviceSnapshot, wanted: int | str | None, host_api: str | None = None
 ) -> OutputChoice:
     """Pick the output device: ``wanted`` (config ``device_out``: an index or a name substring),
-    else the first device named like the USB card, else the system default with a warning.
+    else the first device named like the USB card. Never the system default: without the card the
+    page would play through the computer's speakers, so :class:`CardNotFound` is raised instead.
 
     "First" is PortAudio's order, which on Windows lists MME first: MME accepts any sample rate
     and mixes like any other app, which is all a send-only modem needs (DECISIONS.md).
@@ -277,11 +301,13 @@ def choose_output(
         outputs = [d for d in outputs if host_api.lower() in api_names.get(d.host_api, "").lower()]
         if not outputs:
             raise AudioUnavailable(f"No output devices under the host API {host_api!r}.")
+    if not outputs and wanted is None:
+        raise CardNotFound(CARD_NOT_FOUND)
     if not outputs:
         raise AudioUnavailable("No audio output devices found. Is the USB sound card plugged in?")
 
-    def choice(d: Device, why: str, warning: str | None = None) -> OutputChoice:
-        return OutputChoice(d, api_names.get(d.host_api, "?"), why, warning)
+    def choice(d: Device, why: str) -> OutputChoice:
+        return OutputChoice(d, api_names.get(d.host_api, "?"), why)
 
     if isinstance(wanted, int):
         for d in outputs:
@@ -300,10 +326,4 @@ def choose_output(
     for d in outputs:
         if name_matches(d.name, USB_CARD_NAME):
             return choice(d, "USB card")
-    default = next((d for d in outputs if d.index == snapshot.default_output), outputs[0])
-    return choice(
-        default,
-        "system default",
-        f'The USB sound card ("{USB_CARD_NAME}") was not found, so sound goes to the system '
-        f"default output, {clean_name(default.name)}. Plug the card in, or set device_out.",
-    )
+    raise CardNotFound(CARD_NOT_FOUND)

@@ -52,7 +52,11 @@ class FakeStream:
 
 
 class FakeSoundDevice:
-    """Two host APIs, an internal speaker and the USB card (as macOS names it)."""
+    """One host API, an internal speaker and the USB card (as macOS names it).
+
+    Like PortAudio, it keeps the device list it had when it started: a card added to
+    ``plugged`` (or removed) shows in ``devices`` only after ``_terminate``/``_initialize``.
+    """
 
     PortAudioError = PortAudioError
 
@@ -65,6 +69,8 @@ class FakeSoundDevice:
             _dev(1, "MacBook Air Speakers", 0, 2, rate),
             _dev(2, "USB PnP Sound Device", 1, 2, rate),
         ]
+        self.plugged = list(self.devices)  # what is really connected
+        self.rescans = 0
         self.default = SimpleNamespace(hostapi=0)
         self.latency_s = 0.05
         self.fail_open = False
@@ -79,6 +85,19 @@ class FakeSoundDevice:
         if kind == "input":
             return self.devices[self.hostapis[0]["default_input_device"]]
         return self.devices
+
+    def _terminate(self) -> None:
+        pass
+
+    def _initialize(self) -> None:
+        self.devices = list(self.plugged)
+        self.rescans += 1
+
+    def unplug(self, name: str) -> None:
+        self.plugged = [d for d in self.plugged if d["name"] != name]
+
+    def plug(self, device: dict) -> None:
+        self.plugged.append(device)
 
     def get_portaudio_version(self) -> tuple[int, str]:
         return (1, "PortAudio fake")

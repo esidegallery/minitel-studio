@@ -178,6 +178,29 @@ class Cdp:
         )
 
 
+# Stand-ins for the server's /api/minitel/* routes, so no sound is played: the test checks what
+# the page asks for, and in which order. window.calls records the requests.
+MINITEL_STUB = """(() => {
+  const real = window.fetch;
+  const json = (body) => new Response(JSON.stringify(body), {headers: {'Content-Type': 'application/json'}});
+  window.calls = [];
+  window.stub = {card: true, startsIn: 6};
+  window.fetch = async (url, options) => {
+    const card = window.stub.card;
+    const device = card ? 'USB PnP Sound Device (test)' : null;
+    const error = card ? null : 'Sound card not found: plug in the USB sound card (USB PnP Sound Device), then try again.';
+    const connected = calls.includes('send') && calls.at(-1) !== 'hangup';
+    if (url === '/api/minitel/device') { calls.push('device'); return json({device, deviceError: error, cardMissing: !card, state: 'idle'}); }
+    if (url === '/api/minitel/send') { calls.push('send'); return json({size: 449, seconds: window.stub.startsIn + 3.7, startsIn: window.stub.startsIn, state: 'connecting'}); }
+    if (url === '/api/minitel/hangup') { calls.push('hangup'); return json({state: 'idle'}); }
+    if (url === '/api/status') {
+      const status = await (await real(url, options)).json();
+      return json({...status, device, deviceError: error, cardMissing: !card, state: connected ? 'connecting' : 'idle', startsIn: 1});
+    }
+    return real(url, options);
+  };
+})()"""
+
 @contextlib.asynccontextmanager
 async def browser(path: str, url: str, window: tuple[int, int] = (1500, 940)) -> AsyncIterator[Cdp]:
     """A headless browser on a blank profile, already at ``url``."""

@@ -10,7 +10,8 @@ validates, saves, compiles and sends it. Routes:
 - ``POST /api/emulator/send`` and ``GET /api/emulator/stream`` (server-sent events): the
   Virtual Minitel. The server feeds the compiled bytes to an emulator at the real 1200-baud pace
   (120 bytes/s) and streams the screen as it changes.
-- ``POST /api/minitel/send``, ``/api/minitel/hangup``: the real Minitel through the USB card.
+- ``POST /api/minitel/device`` (look for the sound card again), ``/api/minitel/send``,
+  ``/api/minitel/hangup``: the real Minitel through the USB card, never another output.
 """
 
 import asyncio
@@ -39,7 +40,7 @@ from minitel_studio.page.io import (
 )
 from minitel_studio.page.model import Page
 from minitel_studio.transport.audio_out import Sender, State
-from minitel_studio.transport.devices import AudioUnavailable
+from minitel_studio.transport.devices import AudioUnavailable, CardNotFound
 
 log = logging.getLogger("minitel_studio.designer")
 
@@ -132,8 +133,8 @@ class Designer:
         self.version = version
         self.virtual = VirtualMinitel()
         self.device_name: str | None = None
-        self.device_warning: str | None = None
         self.device_error: str | None = None
+        self.card_missing = False
         self.last_ticket = 0
         self.last_state = State.IDLE
         self.spec = editor_spec(version)
@@ -155,6 +156,7 @@ class Designer:
             web.post("/api/export.vdt", self.export_vdt),
             web.post("/api/emulator/send", self.emulator_send),
             web.get("/api/emulator/stream", self.emulator_stream),
+            web.post("/api/minitel/device", self.minitel_device),
             web.post("/api/minitel/send", self.minitel_send),
             web.post("/api/minitel/hangup", self.minitel_hangup),
         ])
@@ -172,18 +174,22 @@ class Designer:
             queue.put_nowait(None)  # ends each SSE response
         self.sender.hangup()
 
-    async def refresh_device(self) -> None:
+    async def refresh_device(self, rescan: bool = False) -> None:
+        """Look the output device up again, for the status bar. With ``rescan``, PortAudio is
+        restarted first (when no stream is open) so a card plugged in since is found."""
         loop = asyncio.get_running_loop()
         try:
-            choice = await loop.run_in_executor(None, self.sender.choose_device)
+            choice = await loop.run_in_executor(None, self.sender.choose_device, rescan)
         except AudioUnavailable as e:
-            self.device_name, self.device_warning, self.device_error = None, None, str(e)
-            log.warning("Audio output: none. %s", e)
+            self.note_device_error(e)
             return
-        self.device_name, self.device_warning, self.device_error = choice.name(), choice.warning, None
+        self.device_name, self.device_error, self.card_missing = choice.name(), None, False
         log.info("Audio output: %s (%s)", choice.name(), choice.why)
-        if choice.warning:
-            log.warning("%s", choice.warning)
+
+    def note_device_error(self, e: AudioUnavailable) -> None:
+        self.device_name, self.device_error = None, str(e)
+        self.card_missing = isinstance(e, CardNotFound)
+        log.warning("Audio output: none. %s", e)
 
     # --- simple GETs -------------------------------------------------------------------------
 
@@ -204,9 +210,10 @@ class Designer:
         return web.json_response({
             "version": self.version,
             "device": self.device_name,
-            "deviceWarning": self.device_warning,
             "deviceError": self.device_error,
+            "cardMissing": self.card_missing,
             "state": str(state),
+            "startsIn": round(self.sender.seconds_to_data(), 2),
             "secondsLeft": round(self.sender.seconds_left(self.last_ticket), 1),
             "underflows": self.sender.underflows,
             "pagesDir": str(self.pages_dir),
@@ -327,6 +334,17 @@ class Designer:
             self.virtual.watchers.discard(queue)
         return response
 
+    async def minitel_device(self, request: web.Request) -> web.Response:
+        """Look for the sound card again (each Send asks first, so plugging it in needs no
+        restart)."""
+        await self.refresh_device(rescan=True)
+        return web.json_response({
+            "device": self.device_name,
+            "deviceError": self.device_error,
+            "cardMissing": self.card_missing,
+            "state": str(self.sender.state),
+        })
+
     async def minitel_send(self, request: web.Request) -> web.Response:
         try:
             data, what = await self._bytes_to_send(request)
@@ -335,19 +353,22 @@ class Designer:
         was = self.sender.state
         loop = asyncio.get_running_loop()
         try:
+            # From idle this looks the device up afresh: a card plugged in since is found.
             self.last_ticket = await loop.run_in_executor(None, self.sender.send, data)
         except AudioUnavailable as e:
             log.error("Send to Minitel failed: %s", e)
-            await self.refresh_device()
+            self.note_device_error(e)
             return error(503, str(e))
-        if was is State.IDLE:
-            await self.refresh_device()
+        if was is State.IDLE and self.sender.choice is not None:
+            choice = self.sender.choice
+            self.device_name, self.device_error, self.card_missing = choice.name(), None, False
         seconds = self.sender.seconds_left(self.last_ticket)
         log.info("Minitel: sending %s, %d bytes, about %.0f s, to %s",
                  what, len(data), seconds, self.sender.name())
         return web.json_response({
             "size": len(data),
             "seconds": round(seconds, 1),
+            "startsIn": round(self.sender.seconds_to_data(), 2),
             "state": str(self.sender.state),
             "device": self.device_name,
         })

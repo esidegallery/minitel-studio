@@ -198,7 +198,9 @@ def cmd_wav(args: argparse.Namespace) -> int:
 
 
 def cmd_send(args: argparse.Namespace) -> int:
-    from minitel_studio.modem.preamble import preamble_seconds
+    from dataclasses import replace
+
+    from minitel_studio.config import CONNECT_WINDOW_S
     from minitel_studio.page.compiler import BYTES_PER_SECOND_1200
     from minitel_studio.transport.audio_out import Sender, State
     from minitel_studio.transport.devices import AudioUnavailable
@@ -214,15 +216,30 @@ def cmd_send(args: argparse.Namespace) -> int:
         return EXIT_FAILURE
     for warning in warnings:
         print(f"mts send: warning: {warning}", file=sys.stderr)
-    sender = Sender(config.audio, config.modem)
+    audio = config.audio
+    if args.device is not None:
+        audio = replace(audio, device_out=int(args.device) if args.device.isdigit() else args.device)
+    sender = Sender(audio, config.modem)
     try:
-        choice = sender.choose_device()
-        print(f"Output device: {choice.name()}")
-        if choice.warning:
-            print(f"Warning: {choice.warning}")
-        seconds = preamble_seconds(config.modem) + len(data) / BYTES_PER_SECOND_1200
-        print(f"Sending {page.name}: {len(data)} bytes, about {seconds:.0f} s. Ctrl+C stops.")
+        # The carrier goes on first; the user presses Connexion/Fin while it plays, because the
+        # Minitel drops back to F within about a second without it (PROTOCOL.md §4 [V]).
         ticket = sender.send(data)
+        print(f"Output device: {sender.name()}")
+        print(f"Page {page.name}: {len(data)} bytes, about "
+              f"{len(data) / BYTES_PER_SECOND_1200:.0f} s once connected. Ctrl+C hangs up.")
+        print("Carrier on. Press Connexion/Fin on the Minitel now…", end="", flush=True)
+        rate = sender.rate
+        for left in range(round(CONNECT_WINDOW_S), 0, -1):
+            print(f" {left}", end="", flush=True)
+            if not sender.wait_sent(round((CONNECT_WINDOW_S - left + 1) * rate)):
+                print()
+                print("mts send: the audio stream stopped early", file=sys.stderr)
+                return EXIT_FAILURE
+        print()
+        if not sender.wait_sent(sender.preamble_end):
+            print("mts send: the audio stream stopped early", file=sys.stderr)
+            return EXIT_FAILURE
+        print(f"Sending {page.name}…")
         if not sender.wait_sent(ticket):
             print("mts send: the audio stream stopped early", file=sys.stderr)
             return EXIT_FAILURE
@@ -235,6 +252,7 @@ def cmd_send(args: argparse.Namespace) -> int:
         print(f"mts send: {e}", file=sys.stderr)
         return EXIT_FAILURE
     except KeyboardInterrupt:
+        print()
         print("Hung up.")
     finally:
         sender.hangup()
@@ -384,6 +402,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("page", type=Path, help="page file (.mtp.json or .vdt)")
     p.add_argument(
         "--hold", action="store_true", help="keep the carrier on after the page until Ctrl+C"
+    )
+    p.add_argument(
+        "--device", metavar="NAME|INDEX",
+        help="output device (index, or part of its name, from 'mts devices'); default: "
+             "device_out, else the USB sound card. Never the system default",
     )
     p = add("decode", _stub("decode", 2), "demodulate a recording; dump bytes and parsed events")
     p.add_argument("wav", type=Path, help="input WAV recording")

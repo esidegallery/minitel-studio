@@ -39,8 +39,8 @@ The install puts a **Minitel Studio** icon on your Desktop.
 5. You do not need to make the card your Mac's main speaker: Minitel Studio finds it by its name.
 
 In the editor's bottom bar, **Audio:** should say **USB PnP Sound Device (Core Audio, …)**. If it
-is shown in red, the card was not found: plug it in, close the Terminal window and start
-Minitel Studio again.
+says **USB sound card not found** in red, plug the card in and click Send again: Minitel Studio
+looks for it every time, and never plays through the Mac's own speakers.
 
 ## 4. Send a page to the Minitel
 
@@ -48,9 +48,11 @@ Minitel Studio again.
 
 1. Switch the Minitel on. The top-right corner of its screen shows **F**.
 2. In the editor, click **Send test card** (top right).
-3. A box appears. Press **Connexion/Fin** on the Minitel, then click **OK** within 5 seconds.
-4. The Minitel should show **C** and the page appears line by line. It takes about
-   13 seconds. The bottom bar shows **Minitel: connected**.
+3. A box appears. Click **OK**, then press **Connexion/Fin** on the Minitel within 5 seconds.
+   The box counts down (5, 4, 3, 2, 1) while the Minitel hears the sound card's tone. **Cancel**
+   stops it.
+4. The Minitel should show **C**, and after a few seconds the page appears line by line. It
+   takes about 16 seconds in all. The bottom bar shows **Minitel: connected**.
 5. The same test card also appears in the **Virtual Minitel** window in the editor: this is
    what the Minitel *should* show.
 
@@ -60,7 +62,7 @@ Minitel Studio again.
   **Text** tool, click on the page and type. Choose colours on the right.
 - **Send to emulator** shows the page on the Virtual Minitel, at the Minitel's real speed.
 - **Send to Minitel** sends it to the real one. The first time, the same box appears
-  (Connexion/Fin, then OK). While the Minitel still shows C, more pages go straight through.
+  (OK, then Connexion/Fin). While the Minitel still shows C, more pages go straight through.
 - **Hang up** stops sending: the Minitel goes back to F.
 - **Save** keeps the page in your pages folder; **Load…** opens it again.
 
@@ -80,8 +82,8 @@ did it show **C**? Did the page appear? Were there odd blocks or missing letters
 
 | What you see | What to do |
 |---|---|
-| Bottom bar: **Audio: no output device**, or the card's name is red | Plug in the card, close the Terminal window, start again. |
-| The Minitel stays on **F** | Press Connexion/Fin, then click OK straight away. Check the card's output volume is at maximum (step 3). Try again. |
+| A box says **Sound card not found**, or the bottom bar says **Audio: USB sound card not found** | Plug in the USB sound card, then click Send again. No restart is needed. |
+| The Minitel stays on **F**, or goes back to F | Click **OK** first, then press Connexion/Fin while the box counts down. Check the card's output volume is at maximum (section 3, step 4). Try again. |
 | The box says it **cannot send to the Minitel** | Send Tim a screenshot of that box and of the Terminal window. |
 | The Minitel shows **C** but the page has wrong blocks | Photograph it and send it to Tim, with the editor screenshot. |
 | Terminal says **already running** | Minitel Studio is already open in another Terminal window: use that one, or close it and start again. |

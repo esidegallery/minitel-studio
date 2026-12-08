@@ -34,7 +34,7 @@ def test_defaults_when_no_file(tmp_path: Path) -> None:
     assert cfg.modem == ModemConfig()
     assert cfg.modem.answer_tone_s == 0.0
     assert cfg.modem.answer_silence_s == 0.0
-    assert cfg.modem.lead_in_s == 3.0
+    assert cfg.modem.lead_in_s == 6.0
     assert cfg.audio.output_level_dbfs == -3.0
     assert cfg.modem.carrier_loss_timeout_s == 0.3
     assert cfg.paths.pages == (tmp_path / "pages").resolve()
@@ -101,6 +101,7 @@ def test_explicit_path_must_exist(tmp_path: Path) -> None:
         ("[audio]\noutput_level_dbfs = 3\n", "0 or below"),
         ("[modem]\ncarrier_loss_timeout_s = 0\n", "more than 0"),
         ('[modem]\nanswer_tone_s = "3"\n', "seconds"),
+        ("[modem]\nlead_in_s = 3.0\n", "at least 5 seconds"),  # time to press Connexion/Fin
         ("audio = 1\n", "must be a"),
         ("[audio\n", "not valid TOML"),
     ],

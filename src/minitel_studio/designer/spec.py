@@ -9,11 +9,13 @@ page format and the screen geometry.
 import unicodedata
 from typing import Any
 
+from minitel_studio.config import CONNECT_WINDOW_S
 from minitel_studio.emulator.font import bitmap, glyph
 from minitel_studio.emulator.interpreter import ERROR_GLYPH
 from minitel_studio.emulator.render import COLOUR_RGB, grey_rgb
 from minitel_studio.page import io
 from minitel_studio.page.model import MOSAIC_HEIGHT, MOSAIC_WIDTH
+from minitel_studio.transport.devices import USB_CARD_NAME
 from minitel_studio.videotex.charsets import encode_char
 from minitel_studio.videotex.codes import (
     ACCENT_COMBINING,
@@ -140,4 +142,6 @@ def editor_spec(version: str) -> dict[str, Any]:
         "errorGlyph": ERROR_GLYPH,
         # PROTOCOL.md §9 [C]: blinking cells are shown, then hidden, in these milliseconds.
         "blink": {"shownMs": round(BLINK_SHOWN_S * 1000), "hiddenMs": round(BLINK_HIDDEN_S * 1000)},
+        # Send to Minitel: the carrier starts, then the user presses Connexion/Fin within this.
+        "send": {"connectWindowS": CONNECT_WINDOW_S, "cardName": USB_CARD_NAME},
     }

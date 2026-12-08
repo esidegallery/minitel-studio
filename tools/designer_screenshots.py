@@ -6,8 +6,9 @@ It starts ``mts designer`` on a spare port with a temporary copy of ``pages/``, 
 headless browser through the DevTools protocol (``tools/cdp.py``), takes a screenshot as it first
 appears, then: loads the example page, types with the text tool, draws with the mosaic brush,
 undoes and redoes, sends the page to the Virtual Minitel and waits for it to arrive, and opens the
-"Send to Minitel" dialog (then cancels it, so no sound is played). It reports any JavaScript
-error or console message. A development tool; not used by the app.
+"Send to Minitel" dialog and its countdown, with the server's /api/minitel/* routes stood in for
+(``cdp.MINITEL_STUB``), so no sound is played and no sound card is needed. It reports any
+JavaScript error or console message. A development tool; not used by the app.
 """
 
 import argparse
@@ -99,13 +100,17 @@ async def run(browser: str, url: str, out: Path) -> int:
         await asyncio.sleep(0.3)
         await page.screenshot(out / "designer_virtual_minitel.png")
 
-        # The Send to Minitel dialog (cancelled: nothing is played).
+        # The Send to Minitel dialog, then the countdown (stood in for: nothing is played).
+        await page.js(cdp.MINITEL_STUB)
         await page.js("document.getElementById('btn-minitel').click()")
         await page.wait_for("!document.getElementById('modal').hidden")
         await page.screenshot(out / "designer_send_dialog.png")
+        await page.js("document.getElementById('modal-ok').click()")
+        await page.wait_for("(document.getElementById('modal-body').innerText || '').endsWith('4')")
+        await page.screenshot(out / "designer_countdown.png")
         await page.js("document.getElementById('modal-cancel').click()")
-        state = await page.js("fetch('/api/status').then(r => r.json()).then(s => s.state)")
-        print("Minitel state after cancel:", state)
+        await page.wait_for("calls.at(-1) === 'hangup'")
+        print("Requests to the Minitel routes:", await page.js("calls"))
         await asyncio.sleep(0.2)
         if page.messages:
             print("Browser messages:")

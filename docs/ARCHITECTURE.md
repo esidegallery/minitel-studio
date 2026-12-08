@@ -302,7 +302,8 @@ The plan below is the full designer; what the MVP leaves out is listed in §9.
 ## 7. Key flows
 
 **Design → Minitel:** edit in the browser → `PUT` the page → the validator warns live → "Send"
-runs compile → modulate → play (or `mts send`, or `mts wav` and play in any player).
+runs compile → modulate → play (or `mts send`, or `mts wav` and play in any player). The carrier
+starts first and the user presses Connexion/Fin while it plays (PROTOCOL.md §4 [V]).
 
 **Live session:**
 1. `AudioTransport` loops the answer preamble.

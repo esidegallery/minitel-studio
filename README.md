@@ -132,7 +132,8 @@ The audio output settings are used by `mts send` and the designer's "Send to Min
 
 `mts designer` opens the page editor in your browser (Safari, Chrome or Edge). Draw with the
 mosaic brush, type text, then use **Send to emulator** (the Virtual Minitel, at the real speed)
-or **Send to Minitel** (through the USB sound card; press Connexion/Fin first). Pages are saved
+or **Send to Minitel** (through the USB sound card: click OK, then press Connexion/Fin while the
+carrier plays). Pages are saved
 in `Documents/Minitel Studio/pages`. Screenshots: [docs/screenshots/](docs/screenshots/).
 
 Windows (PowerShell):
@@ -145,7 +146,9 @@ macOS: the friend's Mac uses a one-command install and a desktop launcher; see
 [docs/MAC-SETUP.md](docs/MAC-SETUP.md). From a terminal, the commands are the same with `/`.
 
 `mts send` and the editor play to the USB card ("USB PnP Sound Device") by name, without
-changing the computer's default output. `mts devices` shows which device that is.
+changing the computer's default output, and never to anything else: without the card they refuse
+to send (`mts send --device`, or `device_out` in `minitel.toml`, choose another output on
+purpose). `mts devices` shows which device that is.
 
 ## Try the emulator
 

@@ -3,14 +3,19 @@
 :class:`Sender` owns one ``sounddevice`` output stream and one :class:`Modulator`. Its states:
 
 - **idle**: no stream, no sound.
-- **connecting**: the stream is open and the preamble (PROTOCOL.md §4) is playing. The user has
-  already pressed Connexion/Fin, so the Minitel is listening.
+- **connecting**: the stream is open and the preamble (PROTOCOL.md §4) is playing. The carrier
+  starts first: the user presses Connexion/Fin while it plays (within ``CONNECT_WINDOW_S``),
+  because a Minitel with no carrier drops back to F within a second (PROTOCOL.md §4 [V]).
 - **connected**: the preamble has played. Data goes out as it is queued and, between sends, the
   same oscillator keeps playing mark (1300 Hz), because any break in the carrier drops the Minitel
   back to F (PROTOCOL.md §2, carrier continuity [V]).
 
 :meth:`Sender.hangup` stops the stream and returns to idle. The first :meth:`Sender.send` from
 idle plays the preamble then the data; later sends while connected play only the data.
+
+From idle, the device is looked up afresh (PortAudio is restarted to see a card plugged in
+since), and only the USB card or the configured ``device_out`` is used, never the system default
+(:class:`~minitel_studio.transport.devices.CardNotFound`).
 
 The audio callback only *pulls* samples from the modulator: it never waits, allocates a stream
 or touches the network. ``sounddevice`` is imported on first use, never at import time.
@@ -31,6 +36,7 @@ from minitel_studio.transport.devices import (
     choose_output,
     load_sounddevice,
     query_devices,
+    rescan_devices,
 )
 
 CHANNELS = 2  # the same samples in both: a mono cable may be wired to either side
@@ -65,12 +71,15 @@ class Sender:
             self._sd = load_sounddevice()
         return self._sd
 
-    def choose_device(self) -> OutputChoice:
-        """Look the output device up again (the card may have been plugged in since)."""
-        choice = choose_output(
-            query_devices(self._sounddevice()), self.audio.device_out, self.audio.host_api
-        )
+    def choose_device(self, rescan: bool = False) -> OutputChoice:
+        """Look the output device up again. With ``rescan``, restart PortAudio first so a card
+        plugged in since is seen (only when no stream is open). Raises ``CardNotFound``."""
+        sd = self._sounddevice()
         with self._lock:
+            if rescan and self._stream is None:
+                rescan_devices(sd)
+            self._choice = None
+            choice = choose_output(query_devices(sd), self.audio.device_out, self.audio.host_api)
             self._choice = choice
         return choice
 
@@ -124,7 +133,7 @@ class Sender:
 
     def _open(self) -> None:
         sd = self._sounddevice()
-        choice = self.choose_device()
+        choice = self.choose_device(rescan=True)
         device = choice.device
         # The device's own rate: WASAPI and Core Audio then need no resampling, and the
         # modulator's fractional bit clock handles any rate (DECISIONS.md).
@@ -171,6 +180,18 @@ class Sender:
             if deadline is not None and time.monotonic() >= deadline:
                 return False
             time.sleep(POLL_S)
+
+    def seconds_to_data(self) -> float:
+        """How long until the preamble ends and the first byte plays (0 once connected)."""
+        with self._lock:
+            if self._stream is None or not self.rate:
+                return 0.0
+            return max(0, self._preamble_end - self.played()) / self.rate
+
+    @property
+    def preamble_end(self) -> int:
+        """The sample position where the preamble ends (0 when idle)."""
+        return self._preamble_end
 
     def seconds_left(self, ticket: int) -> float:
         """Roughly how long until ``ticket`` has played (0 when done or idle)."""

@@ -1031,6 +1031,11 @@ function makeDraggable(panel, handle) {
 
 // --- the real Minitel -----------------------------------------------------------------------
 
+// Send to Minitel (and Send test card). Tim's Minitel drops back to F within about a second of
+// Connexion/Fin unless our carrier is already playing (PROTOCOL.md §4 [V]), so from idle: look for
+// the sound card again (plugging it in needs no restart), ask for OK, start the carrier at once,
+// and count down while the user presses Connexion/Fin. The page follows after the lead-in. While
+// connected, a send goes straight through.
 async function sendToMinitel(body, what) {
   let status;
   try {
@@ -1040,20 +1045,105 @@ async function sendToMinitel(body, what) {
     return;
   }
   if (status.state === "idle") {
+    let device;
+    try {
+      device = await postJSON("/api/minitel/device", {});
+    } catch (e) {
+      toast(`The app is not responding: ${e.message}`, true);
+      return;
+    }
+    showDevice(device);
+    if (!device.device) {
+      await ask("Cannot send to the Minitel", `<p>${escapeHtml(device.deviceError)}</p>`, false);
+      return;
+    }
     const ok = await ask(
       `Send ${what} to the Minitel`,
-      "<ol><li>Press <b>Connexion/Fin</b> on the Minitel.</li><li>Click <b>OK</b> within 5 seconds.</li></ol>" +
-      `<p>Sound goes to: <b>${escapeHtml(status.device || "no audio output found")}</b></p>`,
+      `<ol><li>Click <b>OK</b>.</li><li>Within ${spec.send.connectWindowS} seconds, press ` +
+      "<b>Connexion/Fin</b> on the Minitel.</li></ol>" +
+      `<p>Sound goes to: <b>${escapeHtml(device.device)}</b></p>`,
     );
     if (!ok) return;
   }
+  let result;
   try {
-    const result = await postJSON("/api/minitel/send", body);
-    toast(`Sending ${what}: ${result.size} bytes, about ${Math.ceil(result.seconds)} s.`);
+    result = await postJSON("/api/minitel/send", body);
   } catch (e) {
     await ask("Cannot send to the Minitel", `<p>${escapeHtml(e.message)}</p>`, false);
+    pollStatus();
+    return;
   }
   pollStatus();
+  if (result.startsIn > 0 && !(await countdown(what, result.startsIn))) return;
+  const dataSeconds = Math.max(1, Math.ceil(result.seconds - result.startsIn));
+  toast(`Sending ${what}: ${result.size} bytes, about ${dataSeconds} s.`);
+}
+
+// The carrier is on: "Press Connexion/Fin now… 5, 4, 3, 2, 1", then the rest of the lead-in.
+// Cancel (or Escape) hangs up. Resolves true when the page starts to play.
+function countdown(what, startsIn) {
+  return new Promise((resolve) => {
+    const started = performance.now();
+    const windowS = spec.send.connectWindowS;
+    let shown = "";
+    let lastPoll = 0;
+    let timer = null;
+    $("modal-title").textContent = `Sending ${what} to the Minitel`;
+    $("modal-ok").hidden = true;
+    $("modal-cancel").hidden = false;
+    $("modal").hidden = false;
+    const finish = async (sent, message) => {
+      clearInterval(timer);
+      $("modal").hidden = true;
+      $("modal-ok").hidden = false;
+      $("modal-cancel").onclick = null;
+      document.removeEventListener("keydown", onKey, true);
+      if (!sent) {
+        await postJSON("/api/minitel/hangup", {}).catch(() => {});
+        toast(message || "Cancelled: the carrier is off and the Minitel goes back to F.");
+        pollStatus();
+      }
+      focusPage();
+      resolve(sent);
+    };
+    const onKey = (event) => {
+      if (event.key === "Escape") finish(false);
+      event.preventDefault(); // nothing else: Enter or Space must not press Cancel by accident
+    };
+    const tick = async () => {
+      const elapsed = (performance.now() - started) / 1000;
+      if (elapsed >= startsIn) {
+        finish(true);
+        return;
+      }
+      const left = Math.ceil(windowS - elapsed);
+      const html = left >= 1
+        ? `<p class="countdown">Press <b>Connexion/Fin</b> on the Minitel now… <span class="count">${left}</span></p>`
+        : `<p class="countdown">The page starts in ${Math.ceil(startsIn - elapsed)} s…</p>`;
+      if (html !== shown) $("modal-body").innerHTML = shown = html;
+      if (elapsed - lastPoll >= 1) {
+        lastPoll = elapsed;
+        try {
+          if ((await getJSON("/api/status")).state === "idle") finish(false, "The carrier stopped (was the sound card unplugged?).");
+        } catch {
+          // the status bar reports a server that has stopped
+        }
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    $("modal-cancel").onclick = () => finish(false);
+    tick();
+    timer = setInterval(tick, 100);
+  });
+}
+
+function showDevice(s) {
+  const device = $("st-device");
+  device.textContent = s.device
+    ? `Audio: ${s.device}`
+    : s.cardMissing ? "Audio: USB sound card not found" : "Audio: no output device";
+  device.title = s.deviceError || "The USB sound card used for Send to Minitel";
+  device.classList.toggle("warn", !s.device);
 }
 
 let statusTimer = null;
@@ -1061,13 +1151,11 @@ async function pollStatus() {
   clearTimeout(statusTimer);
   try {
     const s = await getJSON("/api/status");
-    const device = $("st-device");
-    device.textContent = s.device ? `Audio: ${s.device}` : "Audio: no output device";
-    device.title = s.deviceError || s.deviceWarning || "Audio output used for Send to Minitel";
-    device.classList.toggle("warn", !s.device || !!s.deviceWarning);
+    showDevice(s);
     const st = $("st-state");
     let text = `Minitel: ${s.state}`;
-    if (s.state !== "idle" && s.secondsLeft > 0) text += ` · sending, ${Math.ceil(s.secondsLeft)} s left`;
+    if (s.state === "connecting" && s.startsIn > 0) text += " · carrier on, press Connexion/Fin";
+    else if (s.state !== "idle" && s.secondsLeft > 0) text += ` · sending, ${Math.ceil(s.secondsLeft)} s left`;
     else if (s.state === "connected") text += " · carrier on";
     st.textContent = text;
     st.className = s.state;
