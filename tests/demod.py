@@ -1,21 +1,48 @@
-"""A test-only 1200-baud V.23 demodulator, used to check the modulator by loopback and to
-decode the hxc2001 WAVs. The live receive modem (75 baud) is a later phase and lives in the
-package; this one only has to be clear and correct on clean signals.
+"""A test-only V.23 demodulator for both directions, used to check the modulator by loopback and
+to decode recordings: the hxc2001 WAVs (1200 baud, server to Minitel) and Tim's recording of
+his keyboard (75 baud, Minitel to server). The live receive modem is a later phase and lives in
+the package; this one only has to be clear and correct on clean recordings.
 
-Pipeline: band-pass 900-2500 Hz, mix to baseband at 1700 Hz (the centre of 1300 and 2100 Hz),
-low-pass, then a phase discriminator: the phase step between samples is negative for 1300 Hz
-(mark, 1) and positive for 2100 Hz (space, 0). A UART then looks for a mark-to-space edge,
-samples each bit at its middle and checks parity and the stop bit. After a character the search
-restarts from the middle of the stop bit, so back-to-back characters are found.
+Pipeline: band-pass around the channel, mix to baseband at the centre of its two tones,
+low-pass, then a phase discriminator: the phase step between samples is negative for the lower
+tone (mark, 1) and positive for the higher one (space, 0). A UART then looks for a mark-to-space
+edge, samples each bit at its middle and checks parity and the stop bit. After a character the
+search restarts from the middle of the stop bit, so back-to-back characters are found.
+
+The 75-baud channel needs sharp filters: in a recording of a live session our own 1300 Hz
+carrier is about 13 dB louder than the Minitel's 390/450 Hz. So its filters are long, and all
+filtering is done by FFT convolution to keep a 49 s recording quick.
 """
 
 from dataclasses import dataclass
 
 import numpy as np
 
-CENTRE_HZ = 1700.0
-BAND = (900.0, 2500.0)
-BAUD = 1200
+from minitel_studio.videotex import codes
+
+
+@dataclass(frozen=True)
+class Channel:
+    baud: int
+    mark_hz: float
+    space_hz: float
+    band: tuple[float, float]  # band-pass edges, Hz
+    lowpass_hz: float  # after mixing to baseband
+    bandpass_taps_per_s: float  # filter lengths as a fraction of the sample rate
+    lowpass_taps_per_s: float
+
+    @property
+    def centre_hz(self) -> float:
+        return (self.mark_hz + self.space_hz) / 2
+
+
+# Server to Minitel (PROTOCOL.md §3).
+DOWN = Channel(codes.DOWN_BAUD, codes.DOWN_MARK_HZ, codes.DOWN_SPACE_HZ, (900.0, 2500.0), 700.0,
+               1 / 400, 1 / 1200)
+# Minitel to server (PROTOCOL.md §3). Filters after the reviewer's prototype: 300-560 Hz band,
+# mix at 420 Hz, 110 Hz low-pass.
+UP = Channel(codes.UP_BAUD, codes.UP_MARK_HZ, codes.UP_SPACE_HZ, (300.0, 560.0), 110.0,
+             1 / 80, 1 / 80)
 
 
 @dataclass(frozen=True)
@@ -32,30 +59,45 @@ def _fir_lowpass(cutoff_hz: float, rate: int, taps: int) -> np.ndarray:
     return h / h.sum()
 
 
-def bandpass(x: np.ndarray, rate: int) -> np.ndarray:
-    taps = (int(rate / 400) | 1)
-    lo = _fir_lowpass(BAND[0], rate, taps)
-    hi = _fir_lowpass(BAND[1], rate, taps)
-    return np.convolve(x, hi - lo, mode="same")
+def _taps(rate: int, per_s: float) -> int:
+    return int(rate * per_s) | 1  # odd, so the filter has no half-sample delay
 
 
-def discriminate(x: np.ndarray, rate: int) -> np.ndarray:
-    """Instantaneous frequency minus 1700 Hz, in Hz, one value per sample."""
+def _filter(x: np.ndarray, h: np.ndarray) -> np.ndarray:
+    """``np.convolve(x, h, mode="same")`` by FFT; x may be complex."""
+    n = x.size + h.size - 1
+    size = 1 << (n - 1).bit_length()
+    y = np.fft.ifft(np.fft.fft(x, size) * np.fft.fft(h, size))[:n]
+    if not np.iscomplexobj(x):
+        y = y.real
+    first = (h.size - 1) // 2
+    return y[first : first + x.size]
+
+
+def bandpass(x: np.ndarray, rate: int, channel: Channel = DOWN) -> np.ndarray:
+    taps = _taps(rate, channel.bandpass_taps_per_s)
+    lo = _fir_lowpass(channel.band[0], rate, taps)
+    hi = _fir_lowpass(channel.band[1], rate, taps)
+    return _filter(np.asarray(x, dtype=np.float64), hi - lo)
+
+
+def discriminate(x: np.ndarray, rate: int, channel: Channel = DOWN) -> np.ndarray:
+    """Instantaneous frequency minus the channel's centre, in Hz, one value per sample."""
     t = np.arange(x.size) / rate
-    z = bandpass(x, rate) * np.exp(-2j * np.pi * CENTRE_HZ * t)
-    z = np.convolve(z, _fir_lowpass(700.0, rate, int(rate / 1200) | 1), mode="same")
+    z = bandpass(x, rate, channel) * np.exp(-2j * np.pi * channel.centre_hz * t)
+    z = _filter(z, _fir_lowpass(channel.lowpass_hz, rate, _taps(rate, channel.lowpass_taps_per_s)))
     step = np.angle(z[1:] * np.conj(z[:-1]))
     return np.concatenate([[0.0], step * rate / (2 * np.pi)])
 
 
-def bits_signal(x: np.ndarray, rate: int) -> np.ndarray:
-    """1 where the line is at mark (1300 Hz), 0 at space (2100 Hz)."""
-    return (discriminate(x, rate) < 0).astype(np.uint8)
+def bits_signal(x: np.ndarray, rate: int, channel: Channel = DOWN) -> np.ndarray:
+    """1 where the line is at mark (the lower tone), 0 at space (the higher one)."""
+    return (discriminate(x, rate, channel) < 0).astype(np.uint8)
 
 
-def decode(x: np.ndarray, rate: int) -> list[Char]:
-    line = bits_signal(x, rate)
-    spb = rate / BAUD
+def decode(x: np.ndarray, rate: int, channel: Channel = DOWN) -> list[Char]:
+    line = bits_signal(x, rate, channel)
+    spb = rate / channel.baud
     chars = []
     i = 1
     n = line.size
@@ -79,5 +121,5 @@ def decode(x: np.ndarray, rate: int) -> list[Char]:
     return chars
 
 
-def decode_bytes(x: np.ndarray, rate: int) -> bytes:
-    return bytes(c.byte for c in decode(x, rate))
+def decode_bytes(x: np.ndarray, rate: int, channel: Channel = DOWN) -> bytes:
+    return bytes(c.byte for c in decode(x, rate, channel))

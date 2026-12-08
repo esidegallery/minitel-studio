@@ -15,6 +15,7 @@ public. Windows, 48 kHz, mono, 16-bit, 49 s, through the hxc "simple bidirection
   13 49                                                    Connexion/Fin (the line drops)
   ```
 
+`tests/test_demod.py` decodes it with `tests/demod.py` (channel `UP`) and checks every byte.
 Tests that need it skip when it is missing.
 
 ## `private/`

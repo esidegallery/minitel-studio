@@ -486,3 +486,15 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   their own pace. One more second of carrier costs one second per send and covers a slow hand.
   Only the length of steady mark changes, so the hardware result for the measured preamble
   still applies. It can be set in `minitel.toml` (`[modem] lead_in_s`).
+
+## 2026-12-08: The test demodulator also decodes 75 baud; Tim's keyboard recording is a fixture
+- **Decision:** `tests/demod.py` takes a channel: `DOWN` (1200 baud, 1300/2100 Hz) or `UP`
+  (75 baud, 390/450 Hz). For `UP` it band-passes 300–560 Hz, mixes at 420 Hz, low-passes at
+  110 Hz and uses the same phase discriminator and UART. Its filters are 1/80 s long and all
+  filtering is by FFT. `tests/fixtures/minitel_keys_session1_48k.wav` (Tim's own recording, so
+  public) is committed, and a test decodes it exactly.
+- **Why:** it pins down that the Minitel's keys can be decoded from a real line, with our
+  1200-baud carrier 13 dB louder on it, before the live receiver is written. The short 1200-baud
+  filters let that carrier through and the recording no longer decodes (checked), hence the long
+  ones; the FFT keeps a 49 s recording to about 2 s. The live receiver (a later phase) stays in
+  the package and will be designed for streaming, not borrowed from this.
