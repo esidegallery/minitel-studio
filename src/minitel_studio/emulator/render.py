@@ -1,8 +1,9 @@
 """Render a ``Screen`` as text (Unicode, optionally with ANSI colours) or as a PNG image.
 
 The PNG uses 8 x 10 pixel cells, mosaic blocks 4 px wide and 3/4/3 px tall (PROTOCOL.md §6,
-§12 [C]), and by default the Minitel 1's grey levels (§6 [S]). Blinking cells are drawn steady
-(a still image cannot blink). Concealed cells show only their background unless the screen
+§12 [C]), and by default the Minitel 1's grey levels (§6 [S]). Blinking cells are drawn in their
+shown phase (a still image cannot blink); ``render_rgb(blink_hidden=True)`` draws the other phase,
+for checking the designer's animation (PROTOCOL.md §9 [C]). Concealed cells show only their background unless the screen
 has been unmasked (ESC 23 20 5F).
 """
 
@@ -59,12 +60,15 @@ def palette(grey: bool = True) -> dict[int, RGB]:
     return {c: grey_rgb(c) if grey else COLOUR_RGB[c] for c in range(len(COLOUR_RGB))}
 
 
-def _visible_colours(cell: Cell, screen: Screen) -> tuple[int, int, bool]:
-    """(fg, bg, draw_glyph) after inverse video and concealment."""
+def _visible_colours(cell: Cell, screen: Screen, blink_hidden: bool = False) -> tuple[int, int, bool]:
+    """(fg, bg, draw_glyph) after inverse video, concealment and blinking.
+
+    In the hidden phase of a blink the glyph is not drawn: the foreground takes the background
+    colour, as a concealed cell does (PROTOCOL.md §9 [C])."""
     fg, bg = cell.fg, cell.bg
     if cell.inverse and cell.mode != MODE_MOSAIC:
         fg, bg = bg, fg
-    hidden = cell.conceal and not screen.reveal
+    hidden = (cell.conceal and not screen.reveal) or (cell.blink and blink_hidden)
     return fg, bg, not hidden
 
 
@@ -169,6 +173,26 @@ def render_png(
     """Draw the screen as a PNG. Writes it to ``path`` if given, and returns the PNG bytes."""
     if scale < 1:
         raise ValueError("scale must be at least 1")
+    canvas = _render(screen, grey, show_row0)
+    png = encode_png(canvas.width * scale, canvas.height * scale, canvas.scaled(scale))
+    if path is not None:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(png)
+    return png
+
+
+def render_rgb(
+    screen: Screen, grey: bool = True, show_row0: bool = False, blink_hidden: bool = False
+) -> tuple[int, int, bytes]:
+    """The screen as raw RGB pixels at 1:1: ``(width, height, bytes)``. The designer's
+    ``renderer.js`` must draw exactly these pixels (``tests/test_designer_js.py``), in both
+    phases of a blink."""
+    canvas = _render(screen, grey, show_row0, blink_hidden)
+    return canvas.width, canvas.height, bytes(canvas.rgb)
+
+
+def _render(screen: Screen, grey: bool, show_row0: bool, blink_hidden: bool = False) -> _Canvas:
     colours = palette(grey)
     first = STATUS_ROW if show_row0 else FIRST_ROW
     rows = LAST_ROW - first + 1
@@ -181,7 +205,7 @@ def render_png(
     for row in range(first, LAST_ROW + 1):
         for col, cell in enumerate(screen.row_cells(row), start=FIRST_COL):
             x0, y0 = origin(row, col)
-            fg, bg, visible = _visible_colours(cell, screen)
+            fg, bg, visible = _visible_colours(cell, screen, blink_hidden)
             if cell.mode == MODE_MOSAIC:
                 if visible:
                     _draw_mosaic(canvas, x0, y0, cell, colours[fg], colours[bg])
@@ -205,7 +229,7 @@ def render_png(
     for row, col, cell in anchors:
         wf = 2 if cell.size & Size.DOUBLE_WIDTH else 1
         hf = 2 if cell.size & Size.DOUBLE_HEIGHT else 1
-        fg, bg, visible = _visible_colours(cell, screen)
+        fg, bg, visible = _visible_colours(cell, screen, blink_hidden)
         if not visible:
             continue
         pixels = _glyph_pixels(cell, wf, hf)
@@ -231,9 +255,4 @@ def render_png(
                     if line[px0 + x]:
                         canvas.set(x0 + x, y0 + y, colours[fg])
 
-    png = encode_png(canvas.width * scale, canvas.height * scale, canvas.scaled(scale))
-    if path is not None:
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(png)
-    return png
+    return canvas

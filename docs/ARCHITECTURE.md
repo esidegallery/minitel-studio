@@ -204,6 +204,18 @@ The runner loads a service by path, runs one session at a time per transport, ca
 exceptions (shows an error page and logs the trace) and **hot-reloads** the service file on save.
 
 ### 4.7 `designer`: web UI plus API
+
+**As built for the MVP (2026-12-07).** `designer/server.py` serves `GET /api/version`,
+`/api/spec` (font, colours, mosaic layout and page format, built from Python so the JS holds no
+protocol numbers), `/api/status`, `GET /api/pages`, `GET|PUT /api/pages/{name}`,
+`POST /api/validate|compile|export.vdt`, `POST /api/emulator/send` with
+`GET /api/emulator/stream` (server-sent events: the server emulates the bytes at 120 bytes/s
+and streams the screen), and `POST /api/minitel/send|hangup`. The front end is
+`static/index.html`, `style.css` and three modules: `js/renderer.js` (shared by the editor and
+the Virtual Minitel), `js/model.js` (the page and its editing rules) and `js/editor.js` (the
+UI). `tests/test_designer_js.py` runs the first two under node and compares them with Python.
+The plan below is the full designer; what the MVP leaves out is listed in §9.
+
 - `mts designer [--pages DIR]` starts aiohttp on `http://127.0.0.1:8370` and opens the browser.
 - API:
   - `GET/PUT /api/pages/{name}`;
@@ -275,7 +287,7 @@ exceptions (shows an error page and logs the trace) and **hot-reloads** the serv
 |---|---|
 | `mts devices` | List audio devices and host APIs |
 | `mts wav PAGE -o out.wav` | Page (`.mtp.json` or `.vdt`) → WAV with preamble |
-| `mts play PAGE` | Play it live through the configured output |
+| `mts send PAGE [--hold]` | Send it live through the USB card (send-only; `--hold` keeps the carrier until Ctrl+C) |
 | `mts decode in.wav [--baud 1200\|75]` | Demodulate a recording, dump the bytes and parsed events |
 | `mts analyse in.wav` | Spectrogram summary: tones, durations, levels (for preamble measurement) |
 | `mts term` | Interactive raw terminal: answer, then PC keystrokes go to the Minitel and Minitel keys are printed |
@@ -290,7 +302,8 @@ exceptions (shows an error page and logs the trace) and **hot-reloads** the serv
 ## 7. Key flows
 
 **Design → Minitel:** edit in the browser → `PUT` the page → the validator warns live → "Send"
-runs compile → modulate → play (or `mts wav` and play in any player).
+runs compile → modulate → play (or `mts send`, or `mts wav` and play in any player). The carrier
+starts first and the user presses Connexion/Fin while it plays (PROTOCOL.md §4 [V]).
 
 **Live session:**
 1. `AudioTransport` loops the answer preamble.
@@ -323,7 +336,7 @@ runs compile → modulate → play (or `mts wav` and play in any player).
 |---|---|---|---|
 | 0 | Bootstrap | Package skeleton, CLI stub, CI, docs in place | none |
 | 1 | Videotex core + emulator | codes, builder, parser, interpreter, text/PNG render, font | none |
-| 2 | Modem + WAV | Modulator, demodulator, preamble, `wav`/`play`/`decode`/`analyse` | **A: own WAV shows a page on the Minitel** |
+| 2 | Modem + WAV | Modulator, demodulator, preamble, `wav`/`send`/`decode`/`analyse` | **A: own WAV shows a page on the Minitel** |
 | 3 | Live audio link | `AudioTransport`, `term`, `probe`, test pages | **B: two-way typing; capability results recorded** |
 | 4 | Page model + compiler | `.mtp.json`, compiler, validator, `.vdt` import, round-trip tests | **C: compiled pages look right** |
 | 5 | Server framework | Session/Service/fields, runner, loopback, WS, virtual Minitel, example services | **D: example service usable on the Minitel** |
@@ -333,6 +346,24 @@ runs compile → modulate → play (or `mts wav` and play in any player).
 
 Phases 1 and 2 are independent and can run in either order. Phase 2 reaches real hardware
 fastest, but it needs Phase 1's builder to make test pages, so the plan runs them in order.
+
+### Roadmap from 2026-12-07: the MVP editor first
+
+Phases 0 and 1 are done. The table above is kept for reference; the order is now:
+
+1. **MVP (branch `mvp-editor`):** a send-only path that a non-developer can use on a Mac.
+   - page model, `.mtp.json` and a simple, correct compiler (correctness over size);
+   - send-only modem: modulator, preamble and an audio-output `Sender` that holds the carrier;
+   - the editor: text, mosaic brush, eraser and eyedropper tools, undo, save/load, "Send to
+     emulator" (a Virtual Minitel paced at 1200 baud) and "Send to Minitel";
+   - a one-command Mac install with auto-update (`install/mac/install.sh`, `docs/MAC-SETUP.md`).
+   Hardware checkpoint: **pages drawn in the editor appear on the Minitel** (photos from the Mac).
+2. **Deferred** until after the MVP, in roughly this order:
+   - the receive modem (75-baud demodulator) and the live two-way link (`mts term`, `mts probe`);
+   - the server and service scripting (Phase 5);
+   - the regions / input-field UI;
+   - the shape, fill and selection tools;
+   - compiler size optimisation (attribute diffing, cheaper US jumps).
 
 ## 10. Risks and open questions
 

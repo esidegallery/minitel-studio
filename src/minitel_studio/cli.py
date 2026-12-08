@@ -11,10 +11,11 @@ without audio hardware.
 
 import argparse
 import sys
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from minitel_studio import __version__
+from minitel_studio.version import full_version
 
 EXIT_OK = 0
 EXIT_FAILURE = 1
@@ -29,18 +30,38 @@ Handler = Callable[[argparse.Namespace], int]
 def cmd_devices(args: argparse.Namespace) -> int:
     from minitel_studio.transport.devices import (
         AudioUnavailable,
+        choose_output,
         format_devices,
         load_sounddevice,
         query_devices,
     )
 
+    config = _config(args, "devices")
+    if config is None:
+        return EXIT_FAILURE
     try:
         snapshot = query_devices(load_sounddevice())
     except AudioUnavailable as e:
         print(f"mts devices: {e}", file=sys.stderr)
         return EXIT_FAILURE
-    print(format_devices(snapshot), end="")
+    chosen, error = None, None
+    try:
+        chosen = choose_output(snapshot, config.audio.device_out, config.audio.host_api)
+    except AudioUnavailable as e:
+        error = str(e)
+    print(format_devices(snapshot, chosen=chosen, chosen_error=error), end="")
     return EXIT_OK
+
+
+def _config(args: argparse.Namespace, command: str):
+    """The loaded configuration, or None after printing why it could not be loaded."""
+    from minitel_studio.config import ConfigError, load_config
+
+    try:
+        return load_config(args.config)
+    except ConfigError as e:
+        print(f"mts {command}: {e}", file=sys.stderr)
+        return None
 
 
 def cmd_config(args: argparse.Namespace) -> int:
@@ -69,27 +90,247 @@ def _write_screen(screen, args: argparse.Namespace, output: Path | None) -> None
         print(f"wrote {output}", file=sys.stderr)
 
 
+class PageError(Exception):
+    """A page file that cannot be read or compiled; the message is for the user."""
+
+
+def page_bytes(path: Path) -> tuple[bytes, list[str]]:
+    """The Videotex bytes of a page file and any warnings: a ``.mtp.json`` page is compiled,
+    a ``.vdt`` file is used as it is."""
+    if path.name.endswith(".mtp.json"):
+        from minitel_studio.page.compiler import compile_page
+        from minitel_studio.page.io import PageFormatError, load
+
+        try:
+            result = compile_page(load(path))
+        except OSError as e:
+            raise PageError(f"cannot read {path}: {e}") from None
+        except PageFormatError as e:
+            raise PageError(f"{path}: {e}") from None
+        return result.data, [str(w) for w in result.warnings]
+    try:
+        return path.read_bytes(), []
+    except OSError as e:
+        raise PageError(f"cannot read {path}: {e}") from None
+
+
 def cmd_render(args: argparse.Namespace) -> int:
     from minitel_studio.emulator.interpreter import Interpreter
 
     page: Path = args.page
-    if page.name.endswith(".mtp.json"):
-        print("mts render: .mtp.json pages arrive in phase 4; render a .vdt for now", file=sys.stderr)
-        return EXIT_FAILURE
     try:
-        data = page.read_bytes()
-    except OSError as e:
-        print(f"mts render: cannot read {page}: {e}", file=sys.stderr)
+        data, warnings = page_bytes(page)
+    except PageError as e:
+        print(f"mts render: {e}", file=sys.stderr)
         return EXIT_FAILURE
     interpreter = Interpreter()
     interpreter.feed(data)
-    for warning in interpreter.warnings:
+    for warning in warnings + interpreter.warnings:
         print(f"mts render: {page.name}: {warning}", file=sys.stderr)
     output = args.output
     if output is None and not args.text:
-        output = page.with_suffix(".png")
+        output = page.parent / (_stem(page) + ".png")
     _write_screen(interpreter.screen, args, output)
     return EXIT_OK
+
+
+def _stem(path: Path) -> str:
+    """The file name without .mtp.json or another suffix."""
+    name = path.name
+    return name[: -len(".mtp.json")] if name.endswith(".mtp.json") else path.stem
+
+
+def cmd_compile(args: argparse.Namespace) -> int:
+    page: Path = args.page
+    if not page.name.endswith(".mtp.json"):
+        print("mts compile: give a .mtp.json page", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        data, warnings = page_bytes(page)
+    except PageError as e:
+        print(f"mts compile: {e}", file=sys.stderr)
+        return EXIT_FAILURE
+    output = args.output or page.parent / (_stem(page) + ".vdt")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(data)
+    from minitel_studio.page.compiler import BYTES_PER_SECOND_1200
+
+    seconds = len(data) / BYTES_PER_SECOND_1200
+    print(f"wrote {output}: {len(data)} bytes, {seconds:.1f} s at 1200 baud", file=sys.stderr)
+    for warning in warnings:
+        print(f"mts compile: warning: {warning}", file=sys.stderr)
+    return EXIT_OK
+
+
+WAV_TAIL_S = 2.0  # mark carrier after the page in an exported WAV, so the last byte settles
+
+
+def cmd_wav(args: argparse.Namespace) -> int:
+    from minitel_studio.modem.modulator import Modulator
+    from minitel_studio.modem.preamble import queue_preamble
+    from minitel_studio.modem.wavio import write_wav
+
+    config = _config(args, "wav")
+    if config is None:
+        return EXIT_FAILURE
+    page: Path = args.page
+    try:
+        data, warnings = page_bytes(page)
+    except PageError as e:
+        print(f"mts wav: {e}", file=sys.stderr)
+        return EXIT_FAILURE
+    for warning in warnings:
+        print(f"mts wav: warning: {warning}", file=sys.stderr)
+    rate = config.audio.sample_rate
+    modulator = Modulator(rate, config.audio.output_level_dbfs)
+    queue_preamble(modulator, config.modem)
+    modulator.queue_bytes(data)
+    modulator.queue_mark(WAV_TAIL_S)
+    samples = modulator.render_all()
+    output = args.output or page.parent / (_stem(page) + ".wav")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    write_wav(output, samples, rate)
+    print(
+        f"wrote {output}: {len(data)} bytes of page, {samples.size / rate:.1f} s at {rate} Hz",
+        file=sys.stderr,
+    )
+    return EXIT_OK
+
+
+def cmd_send(args: argparse.Namespace) -> int:
+    from dataclasses import replace
+
+    from minitel_studio.config import CONNECT_WINDOW_S
+    from minitel_studio.page.compiler import BYTES_PER_SECOND_1200
+    from minitel_studio.transport.audio_out import Sender, State
+    from minitel_studio.transport.devices import AudioUnavailable
+
+    config = _config(args, "send")
+    if config is None:
+        return EXIT_FAILURE
+    page: Path = args.page
+    try:
+        data, warnings = page_bytes(page)
+    except PageError as e:
+        print(f"mts send: {e}", file=sys.stderr)
+        return EXIT_FAILURE
+    for warning in warnings:
+        print(f"mts send: warning: {warning}", file=sys.stderr)
+    audio = config.audio
+    if args.device is not None:
+        audio = replace(audio, device_out=int(args.device) if args.device.isdigit() else args.device)
+    sender = Sender(audio, config.modem)
+    try:
+        # The carrier goes on first; the user presses Connexion/Fin while it plays, because the
+        # Minitel drops back to F within about a second without it (PROTOCOL.md §4 [V]).
+        ticket = sender.send(data)
+        print(f"Output device: {sender.name()}")
+        print(f"Page {page.name}: {len(data)} bytes, about "
+              f"{len(data) / BYTES_PER_SECOND_1200:.0f} s once connected. Ctrl+C hangs up.")
+        print("Carrier on. Press Connexion/Fin on the Minitel now…", end="", flush=True)
+        rate = sender.rate
+        for left in range(round(CONNECT_WINDOW_S), 0, -1):
+            print(f" {left}", end="", flush=True)
+            if not sender.wait_sent(round((CONNECT_WINDOW_S - left + 1) * rate)):
+                print()
+                print("mts send: the audio stream stopped early", file=sys.stderr)
+                return EXIT_FAILURE
+        print()
+        if not sender.wait_sent(sender.preamble_end):
+            print("mts send: the audio stream stopped early", file=sys.stderr)
+            return EXIT_FAILURE
+        print(f"Sending {page.name}…")
+        if not sender.wait_sent(ticket):
+            print("mts send: the audio stream stopped early", file=sys.stderr)
+            return EXIT_FAILURE
+        print("Sent.")
+        if args.hold:
+            print("Holding the carrier so the Minitel stays connected. Ctrl+C hangs up.")
+            while sender.state is not State.IDLE:
+                time.sleep(0.2)
+    except AudioUnavailable as e:
+        print(f"mts send: {e}", file=sys.stderr)
+        return EXIT_FAILURE
+    except KeyboardInterrupt:
+        print()
+        print("Hung up.")
+    finally:
+        sender.hangup()
+    if sender.underflows:
+        print(f"Warning: {sender.underflows} audio underflows (gaps in the carrier).")
+    return EXIT_OK
+
+
+def cmd_analyse(args: argparse.Namespace) -> int:
+    from minitel_studio.modem.analysis import analyse, format_summary
+    from minitel_studio.modem.wavio import WavError, read_wav
+
+    try:
+        samples, rate = read_wav(args.wav)
+    except (OSError, WavError) as e:
+        print(f"mts analyse: {e}", file=sys.stderr)
+        return EXIT_FAILURE
+    print(format_summary(analyse(samples, rate)), end="")
+    return EXIT_OK
+
+
+def cmd_designer(args: argparse.Namespace) -> int:
+    import asyncio
+    import logging
+    import webbrowser
+
+    from aiohttp import web
+
+    from minitel_studio.designer.server import HOST, Designer, default_pages_dir
+    from minitel_studio.transport.audio_out import Sender
+
+    config = _config(args, "designer")
+    if config is None:
+        return EXIT_FAILURE
+    if args.pages is not None:
+        pages = args.pages.expanduser().resolve()
+    elif "paths.pages" in config.from_file:
+        pages = config.paths.pages
+    else:
+        pages = default_pages_dir()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(message)s", datefmt="%H:%M:%S")
+    logging.getLogger("aiohttp.access").setLevel(logging.WARNING)  # the UI polls /api/status
+    log = logging.getLogger("minitel_studio.designer")
+    version = full_version()
+    designer = Designer(pages, Sender(config.audio, config.modem), version)
+    url = f"http://{HOST}:{args.port}/"
+
+    async def serve() -> int:
+        log.info("Minitel Studio %s", version)
+        log.info("Pages folder: %s", pages)
+        runner = web.AppRunner(designer.app(), handle_signals=False)
+        await runner.setup()
+        try:
+            await web.TCPSite(runner, HOST, args.port).start()
+        except OSError as e:
+            await runner.cleanup()
+            print(
+                f"mts designer: cannot listen on {url} ({e.strerror or e}).\n"
+                "Is Minitel Studio already running? Then use that window, or pick another port:"
+                f" mts designer --port {args.port + 1}",
+                file=sys.stderr,
+            )
+            return EXIT_FAILURE
+        log.info("Editor: %s  (Safari, Chrome or Edge)", url)
+        log.info("Close this window, or press Ctrl+C, to stop Minitel Studio.")
+        if not args.no_browser:
+            webbrowser.open(url)
+        try:
+            await asyncio.Event().wait()  # until Ctrl+C or the window closes
+        finally:
+            await runner.cleanup()
+        return EXIT_OK
+
+    try:
+        return asyncio.run(serve())
+    except KeyboardInterrupt:
+        print("Stopped.")
+        return EXIT_OK
 
 
 def cmd_demo(args: argparse.Namespace) -> int:
@@ -133,7 +374,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Minitel Studio: page designer and programmable server for a real Minitel 1.",
         epilog="Docs: README.md and docs/ in the repository. Run 'mts COMMAND --help' for details.",
     )
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {full_version()}")
     parser.add_argument(
         "--config",
         type=Path,
@@ -152,24 +393,34 @@ def build_parser() -> argparse.ArgumentParser:
     add("config", cmd_config, "show the effective configuration and where it was loaded from")
 
     # Phase 2: modem and WAV
-    p = add("wav", _stub("wav", 2), "page (.mtp.json or .vdt) to WAV, with the answer preamble")
+    p = add("wav", cmd_wav, "page (.mtp.json or .vdt) to WAV, with the answer preamble")
     p.add_argument("page", type=Path, help="page file (.mtp.json or .vdt)")
-    p.add_argument("-o", "--output", type=Path, metavar="WAV", help="output WAV file")
-    p = add("play", _stub("play", 2), "play a page live through the configured output device")
+    p.add_argument(
+        "-o", "--output", type=Path, metavar="WAV", help="output WAV (default: next to the page)"
+    )
+    p = add("send", cmd_send, "send a page to the Minitel through the USB sound card")
     p.add_argument("page", type=Path, help="page file (.mtp.json or .vdt)")
+    p.add_argument(
+        "--hold", action="store_true", help="keep the carrier on after the page until Ctrl+C"
+    )
+    p.add_argument(
+        "--device", metavar="NAME|INDEX",
+        help="output device (index, or part of its name, from 'mts devices'); default: "
+             "device_out, else the USB sound card. Never the system default",
+    )
     p = add("decode", _stub("decode", 2), "demodulate a recording; dump bytes and parsed events")
     p.add_argument("wav", type=Path, help="input WAV recording")
     p.add_argument("--baud", type=int, choices=(1200, 75), help="channel to decode")
-    p = add("analyse", _stub("analyse", 2), "summarise tones, durations and levels in a recording")
+    p = add("analyse", cmd_analyse, "summarise tones, durations and levels in a recording")
     p.add_argument("wav", type=Path, help="input WAV recording")
 
     # Phase 3: live audio link
     add("term", _stub("term", 3), "interactive raw terminal to the Minitel over audio")
     add("probe", _stub("probe", 3), "answer, send capability test pages, ask ENQROM, log results")
 
-    # Phase 1: emulator (.mtp.json input arrives in phase 4)
-    p = add("render", cmd_render, "screenshot a .vdt page through the emulator (PNG)")
-    p.add_argument("page", type=Path, help="page file (.vdt; .mtp.json from phase 4)")
+    # Emulator
+    p = add("render", cmd_render, "screenshot a page through the emulator (PNG or text)")
+    p.add_argument("page", type=Path, help="page file (.mtp.json or .vdt)")
     p.add_argument(
         "-o", "--output", type=Path, metavar="PNG", help="output PNG (default: next to the page)"
     )
@@ -183,9 +434,11 @@ def build_parser() -> argparse.ArgumentParser:
     _add_view_options(p)
 
     # Phase 4: page model and compiler
-    p = add("compile", _stub("compile", 4), "compile a page to .vdt, with size and warnings")
+    p = add("compile", cmd_compile, "compile a page to .vdt, with size and warnings")
     p.add_argument("page", type=Path, help="page file (.mtp.json)")
-    p.add_argument("-o", "--output", type=Path, metavar="VDT", help="output .vdt file")
+    p.add_argument(
+        "-o", "--output", type=Path, metavar="VDT", help="output .vdt (default: next to the page)"
+    )
     p = add("import-vdt", _stub("import-vdt", 4), "convert a .vdt into an editable .mtp.json page")
     p.add_argument("vdt", type=Path, help="input .vdt file")
     p.add_argument("-o", "--output", type=Path, metavar="MTP", help="output .mtp.json file")
@@ -203,9 +456,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("service", type=Path, nargs="?", help="service script (.py) to run")
 
     # Phase 6: designer
-    p = add("designer", _stub("designer", 6), "open the page designer in the browser")
-    p.add_argument("--pages", type=Path, metavar="DIR", help="pages folder (default: from config)")
+    p = add("designer", cmd_designer, "open the page editor in the browser")
+    p.add_argument(
+        "--pages", type=Path, metavar="DIR",
+        help="pages folder (default: [paths] pages in minitel.toml if set, "
+        "else Documents/Minitel Studio/pages)",
+    )
     p.add_argument("--port", type=int, default=8370, help="HTTP port (default: 8370)")
+    p.add_argument("--no-browser", action="store_true", help="do not open a browser window")
 
     return parser
 

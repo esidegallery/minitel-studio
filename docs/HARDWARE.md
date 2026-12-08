@@ -36,13 +36,58 @@ Record what has actually been seen on the device. Tim fills this in, and Claude 
 - The **mic input is mono and high-gain**, and often carries **plug-in power** (a DC bias of a few volts on the tip). Make sure the bidirectional circuit has DC blocking (a series capacitor or the transformer) on the path to the mic input. Also attenuate the line signal, for example with a resistor divider, so the Minitel's carrier doesn't clip. Check the hxc2001 diagram for where it feeds the input, and adapt it for a mic-level input if it assumes line level.
 - The headphone output is fine for driving the line; keep the level moderate.
 
+## Session log
+
+### 2026-12-03: one-way display and a keyboard recording (Windows PC and M1 MacBook)
+- **Circuit:** the hxc "simple bidirectional" wiring:
+  - audio OUT tip + ring → 470 Ω → line pin 1;
+  - audio IN tip → coupling capacitor (value: ___, Tim to confirm) → line pin 1;
+  - sleeves → line pin 2.
+- **Device name** on macOS: **"USB PnP Sound Device"**.
+- **Volumes:** the output must be at **100 %**. The hxc test WAV peaks at −3 dBFS. Input at 50 %.
+- **One-way test:** the hxc test WAV displays its page on both machines.
+- **Carrier continuity:** any break in our carrier, including at a join where a tone was
+  appended, makes the Minitel drop back to **F**. (PROTOCOL.md §2.)
+- **Recording** (Windows, 48 kHz mono, 49 s; `tests/fixtures/minitel_keys_session1_48k.wav`):
+  - our carrier at −15 dBFS and the Minitel's 390 Hz carrier at −28 dBFS, no clipping;
+  - the Minitel's carrier is continuous;
+  - decoded with zero parity errors as `13 41 … 13 48` (the eight function keys, matching
+    PROTOCOL.md §13), then `41 42 43 31 32 33`, then `13 49`;
+  - **Connexion/Fin sends `SEP 49`**;
+  - the space key is untested.
+
+### 2026-12-08: carrier first (Tim, testing `mvp-editor`, Windows)
+- After pressing **Connexion/Fin**, the Minitel returns to **F** in under a second unless our
+  carrier is **already** playing. So the old flow (press Connexion/Fin, then click OK) cannot work.
+  The flow is now: click OK (the carrier starts), then press Connexion/Fin within 5 s, and the
+  page follows after 6 s of carrier (PROTOCOL.md §4 [V]).
+
+### MVP checks (to do, from the Mac)
+- [ ] `mts send` / "Send to Minitel" plays to **USB PnP Sound Device** without changing the Mac's
+      default output (the device is named in Terminal and in the editor's status bar).
+- [ ] With the card unplugged, Send says "Sound card not found: plug in the USB sound card (USB
+      PnP Sound Device), then try again." and nothing plays through the Mac's speakers. Plugging
+      the card in and clicking Send again works without restarting the app.
+- [ ] Carrier first: click **OK** (the carrier starts and the countdown shows 5, 4, 3, 2, 1),
+      press **Connexion/Fin** during the countdown: the Minitel shows **C** and stays on it, and
+      the page follows after 6 s of carrier (no 2100 Hz tone; PROTOCOL.md §4 [V]).
+- [ ] **Cancel** during the countdown stops the carrier: the Minitel goes back to **F**.
+- [ ] At −3 dBFS with the card's output at 100 % the page displays without SUB error blocks.
+      If not, note the output volume that works.
+- [ ] A second send while still connected goes straight through, with no new preamble and no
+      drop to F (the carrier is held between sends).
+- [ ] "Hang up" brings the Minitel back to **F**.
+- [ ] The test card matches the editor's Virtual Minitel (photo of both).
+- [ ] "Blink" on the test card blinks on the Minitel. A short phone video gives its rate; the
+      designer assumes 0.5 s shown, 0.5 s hidden (PROTOCOL.md §9 [C]).
+
 ## Milestone log
 
 | Date | Test | Result | Notes |
 |---|---|---|---|
-| | hxc2001 test WAV 1, one-way wiring | | |
-| | hxc2001 test WAV 2, one-way wiring | | |
-| | Recording of Minitel keystrokes (75 baud) saved to `tests/fixtures/` | | |
+| 2026-12-03 | hxc2001 test WAV 1, one-way wiring | works | Windows and M1 Mac |
+| 2026-12-03 | hxc2001 test WAV 2, one-way wiring | works | Windows and M1 Mac |
+| 2026-12-03 | Recording of Minitel keystrokes (75 baud) saved to `tests/fixtures/` | works | zero parity errors; see the session log |
 | | A: own `mts wav` page displays | | |
 | | B: two-way `mts term` | | |
 | | C: compiled designer pages | | |
@@ -51,7 +96,7 @@ Record what has actually been seen on the device. Tim fills this in, and Claude 
 ## Capability probe results (Phase 3)
 
 The test pages in `tests/data/` (screenshots in `docs/screenshots/`) can be played to the
-Minitel from Phase 2 (`mts play`) and compared with the screenshots. The last rows of the
+Minitel with `mts send PAGE` and compared with the screenshots. The last rows of the
 table name the page to use and what to look for.
 
 | Feature | Works? | Notes |

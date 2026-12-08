@@ -10,6 +10,8 @@ confidence tag. If code and this file disagree, fix one of them and log why in
 | **[H]** | From the hxc2001 Minitel audio page, https://hxc2001.free.fr/minitel/ |
 | **[C]** | Common practice in existing open-source Minitel code (pynitel, miedit, the Rust `minitel` crate). Believed correct; cross-check before relying on it. |
 | **[D]** | Must be verified on Tim's device. Record results in `docs/HARDWARE.md`. |
+| **[V]** | Verified on Tim's hardware (the session is logged in `docs/HARDWARE.md`). |
+| **[M]** | Measured from the hxc2001 test WAVs, which are known to work on Tim's Minitel (`mts analyse`, and the test demodulator in `tests/demod.py`). |
 
 **Target device:** Minitel 1 Telic Alcatel with the ABCD (alphabetical) keyboard. This is
 an *early* Minitel 1 that predates the 1B described by STUM1B. Basic Videotex (Teletel /
@@ -31,20 +33,27 @@ lists this exact model as working with a direct audio connection, with no line p
 | Direction | Baud | Mark = bit 1 | Space = bit 0 |
 |-----------|------|--------------|---------------|
 | Server → Minitel ("down") | 1200 | 1300 Hz | 2100 Hz |
-| Minitel → Server ("up") | 75 | 390 Hz | 450 Hz |
+| Minitel → Server ("up") | 75 | 390 Hz | 450 Hz [V] |
 
 Sources: [H], and [S], which gives the 75-baud carrier as 420 Hz with bit 0 at 450 Hz and bit 1 at 390 Hz.
 STUM1B also describes a reversed state (Minitel sends at 1200, receives at 75). It is not used here.
 
+The 75-baud channel is **verified [V]** (2026-12-03): a 48 kHz recording of Tim's Minitel shows a
+continuous 390 Hz carrier and decodes with zero parity errors (`tests/fixtures/README.md`).
+
 - An idle line sits on **mark**, a continuous carrier.
+- **Carrier continuity [V]:** any break in our carrier, even a short one at a join where a tone
+  was appended, makes the Minitel drop back to **F** (disconnected). Once connected, the sender
+  must never stop or zero-fill its output until it means to hang up.
 - Modulation must be **phase-continuous**: one oscillator that changes frequency, never restarting phase. This avoids spurious tones [H].
 - Bit times at 48 kHz: 1200 baud = 40 samples; 75 baud = 640 samples. At 44.1 kHz these are not integers, so use a fractional bit clock.
 - Tone separation on the 75-baud channel is only 60 Hz (modulation index about 0.8). A demodulator needs roughly one bit period (13.3 ms) of integration to separate the tones. Use I/Q mixing at the 420 Hz centre plus a phase discriminator, or per-tone matched filters over one bit. A plain short FFT will not resolve them.
 - A reference implementation uses a non-coherent demodulator that compares energy at the mark and space frequencies after a low-pass FIR [H].
 
-## 3. Character framing
+## 3. Character framing [V]
 
-- 1 start bit (0), 7 data bits (LSB first), **even parity**, 1 stop bit (1). This is "7E1" [H].
+- 1 start bit (0), 7 data bits (LSB first), **even parity**, 1 stop bit (1). This is "7E1" [H]. Verified on the
+  75-baud channel with Tim's recording, zero parity errors [V].
 - Implementation trick: 7E1 on the wire is identical to 8N1 with bit 7 set to the even-parity bit of bits 0–6. Strip bit 7 on receive after checking parity.
 - On a parity or framing error, STUM1B says the terminal substitutes SUB (0x1A), which it displays as an error symbol [S]. Our receiver should log the error and drop or flag the byte.
 - Throughput: about **120 bytes/s down** and **7.5 bytes/s up**. A busy full-screen page of 1–2 KB takes 8–16 s, so compiler output size matters.
@@ -53,11 +62,42 @@ STUM1B also describes a reversed state (Minitel sends at 1200, receives at 75). 
 
 1. The user presses **Connexion/Fin**. The Minitel goes "off-hook" and listens.
 2. Within a **40 s** window, the Minitel modem waits for **2100 Hz, then silence, then 1300 Hz** [S].
+   Tim's Minitel 1 does not wait: without a carrier it is back on **F** within about a second
+   (see "Carrier first" below [V]).
 3. Once it locks, the status row shows **C** (connected) instead of **F** (row 0, column 39) [S]. The Minitel starts its 75-baud carrier (390 Hz mark) [C/D].
 4. The server detects that carrier and treats it as session start.
 5. **Hang-up:** when the user presses Connexion/Fin again, the Minitel drops its carrier, and the server should treat about 200 ms or more of no energy at 390/450 Hz as session end. The server can hang up by stopping its own carrier [C/D].
 
-**Timings not given in the material read so far [D].** Start with 2100 Hz for about 3.0 s (V.25-style answer tone), about 75 ms of silence, then a steady 1300 Hz. Make every value configurable. Phase 2 measures the real values from the hxc2001 test WAVs, which are known to work.
+**Timings measured from the hxc2001 WAVs [M]** (2026-12-07). Both test WAVs
+(`minitel_txt_test_page.wav`, `minitel_graph_test_page.wav`: 22050 Hz mono, 16-bit, peak
+−3.1 dBFS) were analysed with a tone timeline (`mts analyse`) and decoded with the test
+demodulator:
+
+| Part | Measured |
+|------|----------|
+| 2100 Hz answer tone | **none** |
+| Silence | **none** |
+| 1300 Hz mark before the first start bit | **2.000 s** in both files |
+| Data | 850 and 807 characters, zero parity or framing errors, no gaps between characters |
+| Character spacing | 10.29–10.39 bit times (19 samples per bit at 22050 Hz, about 1160 baud) |
+| After the last stop bit | 9 ms and 13 ms of 1300 Hz, then the file ends |
+| Level | −3.1 dBFS peak |
+
+So step 2 above is not what the Minitel needs here: after Connexion/Fin, a steady 1300 Hz carrier
+alone is enough to reach **C** [V: the hxc one-way test, `docs/HARDWARE.md` 2026-12-03].
+
+**Carrier first [V]** (Tim, 2026-12-08, `docs/HARDWARE.md` session log): after Connexion/Fin, his
+Minitel 1 drops back to **F** within about a second unless our 1300 Hz carrier is **already**
+playing. So in practice the 40 s window of step 2 does not apply to it: the carrier must start
+before the key is pressed. (The hxc one-way test fits this: playback starts first, then
+Connexion/Fin.)
+
+Our defaults copy the measurement: no tone, no silence, −3 dBFS, except the length of the mark.
+The carrier starts when the user clicks OK; the user then presses Connexion/Fin within 5 s while
+it plays, and the first byte follows after **6.0 s** of mark (`lead_in_s`, at least 5): a choice,
+not a protocol fact (DECISIONS.md 2026-12-08). STUM1B's 2100 Hz tone
+and silence remain settings (`answer_tone_s`, `answer_silence_s`) in case another set needs them.
+The Minitel also tolerated characters about 3% slower than 1200 baud; we send at exactly 1200.
 
 Because the server cannot hear the Minitel before the Minitel has a carrier, the server's "ringing" state should **loop** the answer sequence (2100 → silence → 1300 for N seconds → repeat) until a 390 Hz carrier appears. Manual mode (answer on a keypress) should also be available.
 
@@ -153,6 +193,11 @@ Colour index: 0 black, 1 red, 2 green, 3 yellow, 4 blue, 5 magenta, 6 cyan, 7 wh
 STUM1B lists 29 attribute codes: 8 foreground, 8 background, 4 sizes, 2 blink, 2 mask, 2 lining, 2 polarity [S].
 Full-screen mask and unmask are `ESC 23 20 58` and `ESC 23 20 5F` [S].
 
+**Blink rate [C]:** none of our sources give it. The designer shows a blinking character for
+0.5 s, then hides it for 0.5 s (its foreground drawn in the background colour, as for a concealed
+cell), about once a second (`BLINK_SHOWN_S`, `BLINK_HIDDEN_S` in `codes.py`). To be measured on the
+Minitel (HARDWARE.md, capability probe "Blink"). Still images (`mts render`) show the shown phase.
+
 How the emulator treats sequences it does not act on (an emulator choice, not a device fact):
 `ESC [` (the Minitel 1B's ANSI-style CSI) is consumed up to its final byte (0x40–0x7E); PRO1/2/3
 are consumed with their arguments (§14); any other `ESC x` is consumed as two bytes. A C0 control
@@ -234,7 +279,7 @@ Accents are **non-spacing**: `SS2 <accent> <letter>`. For example, é = `19 42 6
 
 Availability on an early Minitel 1 is **[D]**. The capability probe page (Phase 3) tests it.
 
-## 13. Keyboard → server [S]
+## 13. Keyboard → server [S, V]
 
 - Printable keys arrive as single 7-bit bytes, upper case by default.
 - **Function keys** arrive as `SEP (0x13)` followed by:
@@ -246,6 +291,10 @@ Availability on an early Minitel 1 is **[D]**. The capability probe page (Phase 
 | Répétition (Repeat) | 43 | | Correction | 47 |
 | Guide | 44 | | Suite (Next) | 48 |
 | Connexion/Fin | 49 | | | |
+
+Verified on Tim's Minitel [V]: the eight function keys arrive as `13 41` … `13 48` in this order,
+and **Connexion/Fin sends `SEP 49` (`13 49`)** as the line drops. Letters and digits arrive as
+single bytes (`41 42 43 31 32 33`). The space key is untested.
 
 - Accented characters typed by the user arrive as SS2 sequences.
 - The parser must handle sequences split across reads, since at 75 baud a key sequence arrives over 25+ ms.

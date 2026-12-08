@@ -25,6 +25,11 @@ CONFIG_FILENAME = "minitel.toml"
 
 AUDIO_MODES = ("split", "duplex")
 
+# Sending to the Minitel: the carrier starts first, then the user has this long to press
+# Connexion/Fin, because Tim's Minitel drops back to F within about a second if no carrier is
+# playing (PROTOCOL.md §4 [V]). The lead-in must last at least this long.
+CONNECT_WINDOW_S = 5.0
+
 
 class ConfigError(Exception):
     """The configuration file is missing, unreadable or invalid. The message is user-facing."""
@@ -35,7 +40,8 @@ class AudioConfig:
     """Audio interface settings. See ARCHITECTURE.md §4.5 for the two modes."""
 
     # Device index (int) or case-insensitive name substring (str) from `mts devices`.
-    # None means the system default device.
+    # device_in None: the system default input. device_out None: the USB sound card
+    # ("USB PnP Sound Device"), and never the system default: without it nothing is sent.
     device_in: int | str | None = None
     device_out: int | str | None = None
     # "split": separate input and output streams (works when the USB card appears as two
@@ -46,9 +52,9 @@ class AudioConfig:
     sample_rate: int = 48000
     # Frames per audio callback. 480 is 10 ms at 48 kHz. 0 lets PortAudio choose.
     blocksize: int = 480
-    # Peak level of our transmitted signal. Start low and raise it until the Minitel locks
-    # (HARDWARE.md, "Windows audio setup").
-    output_level_dbfs: float = -12.0
+    # Peak level of our transmitted signal. -3 dBFS matches the hxc2001 WAVs, which lock the
+    # Minitel with the USB card's output volume at 100% (PROTOCOL.md §4 [M], HARDWARE.md).
+    output_level_dbfs: float = -3.0
     # Software gain applied to the input before demodulating.
     input_gain_db: float = 0.0
 
@@ -57,16 +63,21 @@ class AudioConfig:
 class ModemConfig:
     """Answer-sequence and connection timings.
 
-    All defaults here are provisional [D]: see docs/PROTOCOL.md §4 ("Timings not given in the
-    material read so far"). Phase 2 measures the real values from the hxc2001 test WAVs.
+    The preamble defaults follow the hxc2001 test WAVs, which work on Tim's Minitel: 1300 Hz
+    mark and no 2100 Hz tone or silence (PROTOCOL.md §4 [M]). They have 2.0 s of mark; we send
+    6.0 s, because the carrier starts first and the user then presses Connexion/Fin while it
+    plays (PROTOCOL.md §4 [V], DECISIONS.md 2026-12-08). STUM1B's
+    2100 Hz tone and silence [S] stay available: set the first two values above zero.
     """
 
-    # 2100 Hz answer tone duration (V.25-style; PROTOCOL.md §4 [D]).
-    answer_tone_s: float = 3.0
-    # Silence between the 2100 Hz tone and the 1300 Hz carrier (PROTOCOL.md §4 [D]).
-    answer_silence_s: float = 0.075
-    # Steady 1300 Hz mark sent before the first data byte (PROTOCOL.md §4 [D]).
-    lead_in_s: float = 1.0
+    # 2100 Hz answer tone duration. 0 = none, as in the hxc WAVs (PROTOCOL.md §4 [M]).
+    answer_tone_s: float = 0.0
+    # Silence between the 2100 Hz tone and the 1300 Hz carrier. 0 = none [M].
+    answer_silence_s: float = 0.0
+    # Steady 1300 Hz mark sent before the first data byte. The user presses Connexion/Fin while
+    # it plays, within CONNECT_WINDOW_S of it starting, so it lasts at least that long; the extra
+    # second lets the Minitel settle on the carrier (PROTOCOL.md §4 [V], DECISIONS.md 2026-12-08).
+    lead_in_s: float = 6.0
     # While ringing, how long the 1300 Hz carrier plays before the whole answer sequence is
     # repeated (PROTOCOL.md §4: the server must loop the sequence until the Minitel answers).
     repeat_interval_s: float = 10.0
@@ -160,6 +171,15 @@ def _seconds(where: str, value: Any) -> float:
     raise ConfigError(f"{where} must be a number of seconds, 0 or more")
 
 
+def _lead_in(where: str, value: Any) -> float:
+    if _is_number(value) and value >= CONNECT_WINDOW_S:
+        return float(value)
+    raise ConfigError(
+        f"{where} must be at least {CONNECT_WINDOW_S:g} seconds: the carrier plays while you "
+        "press Connexion/Fin on the Minitel"
+    )
+
+
 def _positive_seconds(where: str, value: Any) -> float:
     if _is_number(value) and value > 0:
         return float(value)
@@ -182,9 +202,9 @@ _CHECKS = {
         "input_gain_db": _db,
     },
     "modem": {
-        "answer_tone_s": _positive_seconds,
+        "answer_tone_s": _seconds,
         "answer_silence_s": _seconds,
-        "lead_in_s": _seconds,
+        "lead_in_s": _lead_in,
         "repeat_interval_s": _positive_seconds,
         "carrier_loss_timeout_s": _positive_seconds,
     },
@@ -276,7 +296,7 @@ def _toml_value(value: Any) -> str:
 
 _UNSET_MEANING = {
     "device_in": "system default input device",
-    "device_out": "system default output device",
+    "device_out": "the USB sound card (USB PnP Sound Device); never the system default",
     "host_api": "PortAudio's default host API",
 }
 

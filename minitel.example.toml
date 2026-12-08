@@ -12,7 +12,9 @@
 # Which devices to use, from the list printed by `mts devices`. Each can be:
 #   - an index, e.g.  device_in = 3   (indexes can change when you plug things in), or
 #   - part of the device name, matched case-insensitively, e.g.  "USB Audio Device".
-# Leave a key out to use the system default device.
+# Leave device_in out to use the system default input. Leave device_out out to use the USB
+# sound card ("USB PnP Sound Device"): without it, Send to Minitel and `mts send` refuse to play
+# rather than use the computer's speakers. Set device_out to use another output on purpose.
 #
 # A USB sound card with separate mic and headphone jacks often appears as TWO devices,
 # one input and one output (on Windows: "Microphone (USB Audio Device)" and
@@ -37,21 +39,26 @@ sample_rate = 48000
 blocksize = 480
 
 # Peak level of the signal we send to the Minitel, in dBFS (0 = full scale).
-# Start low and raise it until the Minitel connects (see docs/HARDWARE.md).
-output_level_dbfs = -12.0
+# -3 matches the hxc2001 test WAVs, which work with the USB card's output volume at 100%
+# (docs/HARDWARE.md, docs/PROTOCOL.md §4).
+output_level_dbfs = -3.0
 
 # Extra software gain on the input, in dB, before demodulating.
 input_gain_db = 0.0
 
 [modem]
-# The answer sequence the Minitel waits for after Connexion/Fin:
-# 2100 Hz tone, then silence, then a steady 1300 Hz carrier (docs/PROTOCOL.md §4).
-# These timings are provisional until measured from known-good recordings (Phase 2).
-answer_tone_s = 3.0
-answer_silence_s = 0.075
+# The preamble played before the first byte. The carrier starts first and the user presses
+# Connexion/Fin while it plays: without a carrier the Minitel drops back to F within about a
+# second (docs/PROTOCOL.md §4).
+# STUM1B describes a 2100 Hz tone, then silence, then a steady 1300 Hz carrier. The hxc2001
+# test WAVs, which work on a real Minitel, have no tone and no silence: just 2.0 s of 1300 Hz
+# (measured, docs/PROTOCOL.md §4). 0 leaves a part out.
+answer_tone_s = 0.0
+answer_silence_s = 0.0
 
-# Steady 1300 Hz carrier sent before the first byte of data.
-lead_in_s = 1.0
+# Steady 1300 Hz carrier sent before the first byte of data, at least 5 seconds: you have
+# 5 seconds to press Connexion/Fin, then a second for the Minitel to settle.
+lead_in_s = 6.0
 
 # While waiting for the Minitel to answer, the 1300 Hz carrier plays for this long before
 # the whole sequence (2100 Hz, silence, 1300 Hz) is repeated.

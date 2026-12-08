@@ -303,3 +303,249 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 - **Decision:** text output reconfigures stdout to UTF-8.
 - **Why:** on Windows, Python 3.14 encodes a redirected stdout in the ANSI code page, so
   `mts render page.vdt --text > out.txt` failed on the mosaic sextants. A subprocess test covers it.
+
+## 2026-12-07: Roadmap: an MVP editor with send-only audio first
+- **Decision:** before the receive modem, the live link and the server, build the smallest thing
+  that puts pages drawn by hand onto the Minitel: page model and compiler, a send-only modem and
+  audio sender, the browser editor, and a one-command Mac install. The deferred list is in
+  ARCHITECTURE.md §9 ("Roadmap from 2026-12-07").
+- **Why:** the one-way path is proven on the hardware (the hxc WAVs display on both machines), the
+  Minitel is with a collaborator who can only send photos, and Tim can only test the emulator. A
+  usable editor with "Send to Minitel" gives both of them something real to try now, while the
+  two-way link needs more hardware iteration.
+- **Trade-offs:** the compiler aims for correctness over size (pages are larger and slower to send
+  than they need to be), and the editor has no regions, shapes or selection yet.
+
+## 2026-12-07: The page model reuses the emulator's cells and placement rules
+- **Decision:** `Page` is 24 × 40 of the emulator's own `Cell` (rows 1–24) plus name, regions,
+  meta and two options (`cursor`, `clear`). Edits go through the same `place()` and `fit_size()`
+  the interpreter uses, now in `emulator/cell.py`, so a double-size character behaves in the
+  editor exactly as it does on the screen (clipping, removal, no double height on row 1, no
+  double width in column 40). `regions` is stored but not validated yet.
+- **Why:** with one set of rules, `emulate(compile(page)) == page` is an exact equality, and
+  there is no second model of the screen to drift from the first.
+
+## 2026-12-07: Compiler: a shadow interpreter, a dependency-ordered write, no size tricks yet
+- **Decision:** `compile_page` feeds every byte it emits through a shadow `Interpreter` and sends
+  an attribute only when that terminal's state differs from what the next cell needs. Cells are
+  written in a topological order (a big character before any cell that overwrites part of it;
+  a delimiter before the text that takes its zone), kept as close to reading order as possible,
+  with a delimiter and its text written together. A text cell whose zone was lost on the way
+  (after a US or a wrap) gets it back from a space written in its place, then BS. This is only
+  done where the page has the right delimiter on the cell's left, so the result looks the same
+  whether the Minitel applies zones when writing or when drawing (PROTOCOL.md §10 note [D]).
+  Anything still different becomes a warning with row and column.
+- **Options considered:** plain row-by-row order with a repair pass afterwards (fails on
+  overlapping big characters); bottom-to-top order (fails on others); tracking terminal state by
+  hand (a second model of the protocol).
+- **Why:** the round-trip test over 2000 random pages (with overlapping and clipped big characters)
+  passes only with the dependency order; the simpler orders each failed on hundreds of pages.
+  Size is left for later (roadmap): every content run starts with a US, and only runs of 4 or
+  more use REP.
+- **Page validity:** a page is valid when every non-space text cell has the zone (background,
+  conceal, underline) of the nearest delimiter on its left. The compiler warns about any cell
+  that breaks this; `tests/pagegen.py` generates valid pages by the same rule.
+
+## 2026-12-07: The preamble defaults are the measured hxc ones: 2.0 s of mark, no 2100 Hz tone
+- **Decision:** `answer_tone_s = 0`, `answer_silence_s = 0`, `lead_in_s = 2.0`,
+  `output_level_dbfs = -3`. STUM1B's 2100 Hz tone and silence stay available as settings.
+- **Options considered:** the prompt's fallback (3.0 s of 2100 Hz, 75 ms of silence, 1.0 s of
+  1300 Hz); the STUM1B sequence with measured lengths.
+- **Why:** the prompt says to make the measured values the defaults, and the measurement found no
+  2100 Hz tone and no silence at all in either hxc WAV: 2.000 s of 1300 Hz, then data
+  (PROTOCOL.md §4 [M]). Those WAVs are what worked on the real Minitel on 2026-12-03, so copying
+  them is the lowest-risk choice for the first hardware test. If the Minitel does not lock, the
+  2100 Hz tone is the first thing to try (`answer_tone_s = 3.0` in `minitel.toml`).
+
+## 2026-12-07: The modulator is a pull source; the audio callback only renders
+- **Decision:** `Modulator` keeps a queue of per-sample frequencies. Sends append to it; the
+  audio callback pulls a block at a time from one oscillator whose phase is never reset, and plays
+  mark when the queue is empty. Bit lengths come from a fractional bit clock.
+- **Options considered:** generating each send as a finished buffer and concatenating buffers
+  (the phase at the join depends on how long the line idled in between, so it clicks, and the
+  hardware session showed that a click at a join drops the Minitel to F); writing to a blocking
+  stream from a thread (any stall leaves PortAudio to fill zeros).
+- **Why:** carrier continuity is the one hard rule found on the hardware. With one oscillator
+  advanced only by the callback, there is nowhere for a discontinuity to come from; the 60 s
+  loopback test checks every sample step.
+
+## 2026-12-07: Output device: the USB card by name, at its own sample rate, "high" latency
+- **Decision:** the sender plays to `device_out` if set, else the first output whose name matches
+  "USB PnP Sound Device" (also when MME cuts it to 31 characters), else the system default with a
+  warning. (Superseded 2026-12-08: no fallback to the system default; see "Refuse to send without
+  the USB card".) It always passes the device index to PortAudio, so the Mac's or PC's default output is
+  never touched. The stream runs at the device's own default sample rate, in stereo with the same
+  samples in both channels, with PortAudio's "high" latency.
+- **Why:** the friend's Mac must work without editing a config file, and the card's name is known
+  (HARDWARE.md). PortAudio lists MME first on Windows, and MME accepts any rate. The device's own
+  rate means WASAPI and Core Audio need no resampling, and the fractional bit clock handles 44.1 kHz.
+  A send-only modem has no use for low latency, and a large buffer makes an underflow (a gap in
+  the carrier) much less likely. `wait_sent` allows for the output latency, so "sent" means heard.
+
+## 2026-12-07: A test-only demodulator for the 1200-baud channel
+- **Decision:** the 1200-baud demodulator used to check the modulator lives in `tests/demod.py`,
+  not in the package.
+- **Why:** the prompt asks for it there, and the MVP never receives at 1200 baud. The live receive
+  modem (75 baud, with our own transmission mixed in) is deferred and will be designed for that
+  harder signal. The hxc WAVs decode with it with zero parity errors, which is also how the 2.000 s
+  lead-in was measured to the first start bit.
+
+## 2026-12-07: The editor keeps the page in the browser, with JS ports checked against Python
+- **Decision:** the browser holds the page being edited in `model.js`, a port of `Page.set_cell`,
+  `place`, `fit_size` and `set_mosaic_pixel`, and draws it with `renderer.js`, a port of
+  `render_rgb`. The server validates every page it saves, compiles or sends. Everything numeric
+  (font bitmaps, colours, grey levels, mosaic bits, flag bits, geometry) comes from `/api/spec`,
+  built from `videotex/codes.py`, so the JS has no protocol constants of its own.
+- **Options considered:** a server round trip for every edit (simple, but every brush pixel
+  waits on HTTP and undo gets awkward); a JS-only model with no checks (the two copies of the rules
+  drift apart silently).
+- **Why:** drawing must feel instant, and the rules really are small (about 100 lines). The risk
+  of two copies is handled by `tests/test_designer_js.py`, which runs the JS under node: the
+  renderer must draw exactly `render_rgb`'s pixels for the demo, the test pages and random pages,
+  and 150 random edit sequences must give the same saved layers as Python. Node is only a test
+  tool (the test skips without node 22+); the app needs no node, npm or build step.
+
+## 2026-12-07: The Virtual Minitel is server-side emulation streamed by server-sent events
+- **Decision:** "Send to emulator" posts the page; the server compiles it and feeds the bytes to
+  the Python emulator at 120 bytes/s, and streams the screen (the `.mtp.json` layer format, rows
+  0-24) to the browser at 10 frames a second over SSE (`EventSource`).
+- **Options considered:** a WebSocket (two-way, which the MVP does not need); a JS emulator in the
+  browser (a third copy of the Videotex interpreter).
+- **Why:** one emulator, the one the tests trust, so the Virtual Minitel shows what the compiled
+  bytes really do, at the speed the real Minitel will draw them. SSE is plain HTTP, reconnects by
+  itself and works in Safari, Chrome and Edge.
+
+## 2026-12-07: Editor rules for backgrounds, the brush and the eraser
+- **Decision:** typing a character whose background differs from its zone recolours the space
+  just before it, if there is one, so the band visibly starts one cell early as on the real
+  Minitel. Otherwise the compiler's warning marks the cell (a red corner, and the list in the
+  status bar). The mosaic brush paints in the current foreground and background; erasing keeps
+  the cell's colours. Backspace leaves a space in the old background, so the rest of a coloured
+  band keeps its colour. Erasing any part of a big character removes all of it.
+- **Why:** these keep what you see in the editor equal to what the Minitel shows, without
+  hiding the serial-attribute rule (PROTOCOL.md §10) that a designer has to learn anyway.
+
+## 2026-12-07: Pages live in Documents; the version comes from .git or a VERSION file
+- **Decision:** the default pages folder is `~/Documents/Minitel Studio/pages` on both systems
+  (`--pages` or `[paths] pages` override it). The version shown is `<version>+<short SHA>`, read
+  from `.git` directly, or from a `VERSION` file that the Mac launcher writes.
+- **Why:** the Mac launcher replaces the app folder on every update, so pages must live outside
+  it, somewhere the friend can find in Finder. `git` is never run: on a Mac without Apple's
+  developer tools, running `git` opens an "install the tools?" dialog. macOS may ask once
+  whether Terminal may use the Documents folder; MAC-SETUP.md says to click OK.
+
+## 2026-12-07: Mac install: uv plus a GitHub zip, with a self-updating launcher
+- **Decision:** one pasted command runs `install/mac/install.sh`, which installs uv for the user
+  (no sudo, shell startup files untouched), writes `~/MinitelStudio/run.sh` and
+  `~/Desktop/Minitel Studio.command`, and starts the app. On each start `run.sh` downloads the
+  branch as a zip from GitHub, swaps it into `~/MinitelStudio/app` only once it is complete,
+  writes `app/VERSION`, refreshes itself from the new copy, and runs
+  `uv run --python 3.14 --project app mts designer`. Offline it uses the copy it has, with
+  `uv run --offline`. The Python environment lives in `~/MinitelStudio/venv`
+  (`UV_PROJECT_ENVIRONMENT`), outside `app/`, so updates do not reinstall packages.
+- **Options considered:** `git clone`/`pull` (needs git, which on a Mac without developer tools
+  means an Xcode install prompt); a packaged `.app` (signing and notarisation, far more work);
+  Homebrew (needs admin rights and a long install).
+- **Why:** the friend is not a developer and must not see a compiler, Homebrew or git. uv fetches
+  a standalone Python 3.14 and binary wheels, and every dependency has macOS arm64 and x86_64
+  wheels. The commit for VERSION comes from the zip's own comment (GitHub stores the commit
+  there), with the GitHub API as the fallback, so it always names the code that was downloaded.
+- **Testing a branch before it is merged:** `... | MTS_BRANCH=<branch> bash`. The launcher
+  remembers the branch, and switches to main by itself once the branch is deleted.
+- **Checked by CI:** the manual macOS run installs from the commit under test on a clean runner,
+  waits for `/api/version` to report that commit, then starts again from the Desktop icon.
+
+## 2026-12-08: A headless-browser test of the designer, over the DevTools protocol
+- **Decision:** `tests/test_designer_browser.py` starts `mts designer`, opens it in headless Edge
+  or Chrome and drives it with the Chrome DevTools protocol, through a small client in
+  `tools/cdp.py` built on aiohttp's websocket client. It checks that the palette tiles have ink
+  and that the Virtual Minitel opens beside the canvas and can be dragged. It skips when no
+  browser is installed. `tools/designer_screenshots.py` uses the same client.
+- **Options considered:** Playwright or Selenium (new dependencies and a browser download);
+  node-only checks (they cannot see the start-up order of the real page).
+- **Why:** the blank-palette bug was invisible to the node checks: every function was right, but
+  the page painted the swatches before the palette tiles existed. Only the real page in a real
+  browser shows that. aiohttp is already a dependency, and GitHub's Windows and macOS runners
+  have Chrome or Edge installed.
+
+## 2026-12-08: The Virtual Minitel opens beside the canvas
+- **Decision:** the Virtual Minitel window opens to the right of the canvas, or below it, at the
+  largest of 2×, 1.5× and 1× that fits without covering the canvas or the side panel. If nothing
+  fits it floats in the bottom-right corner at 1×. Its title bar drags it, a menu sets the size,
+  and once moved by hand it stays where it was put (kept on screen when the window shrinks).
+- **Why:** it covered the page being edited. A docked side panel would take width from the
+  canvas all the time; a floating window that picks a free spot does not.
+
+## 2026-12-08: The carrier starts first; the lead-in is 6.0 s of mark (replaces the 3.0 s entry)
+- **Decision:** from idle, Send to Minitel asks "1. Click OK. 2. Within 5 seconds, press
+  Connexion/Fin on the Minitel." On OK the carrier starts at once, the editor counts down
+  5, 4, 3, 2, 1 (Cancel hangs up), and the first byte follows after `lead_in_s` = **6.0 s** of
+  1300 Hz mark. `lead_in_s` must be at least `CONNECT_WINDOW_S` = 5 s (checked when the config is
+  loaded). `mts send` does the same in the terminal. Sends while connected are unchanged.
+  Tone, silence and level stay as measured from the hxc WAVs.
+- **Options considered:** the earlier flow (press Connexion/Fin, then OK, 3.0 s of mark), which
+  Tim found cannot work; looping the answer sequence until the Minitel answers (needs the
+  receiver, a later phase); a longer window.
+- **Why:** Tim's Minitel drops back to F within about a second of Connexion/Fin unless our carrier
+  is already playing (PROTOCOL.md §4 [V], HARDWARE.md 2026-12-08). So the carrier must come first.
+  Five seconds is enough to reach the Minitel and press the key; the sixth second lets it settle
+  on the carrier before data arrives, whenever in the window the key was pressed. The hxc WAVs'
+  2.0 s worked because their users started playback first, exactly this order.
+
+## 2026-12-08: The test demodulator also decodes 75 baud; Tim's keyboard recording is a fixture
+- **Decision:** `tests/demod.py` takes a channel: `DOWN` (1200 baud, 1300/2100 Hz) or `UP`
+  (75 baud, 390/450 Hz). For `UP` it band-passes 300–560 Hz, mixes at 420 Hz, low-passes at
+  110 Hz and uses the same phase discriminator and UART. Its filters are 1/80 s long and all
+  filtering is by FFT. `tests/fixtures/minitel_keys_session1_48k.wav` (Tim's own recording, so
+  public) is committed, and a test decodes it exactly.
+- **Why:** it pins down that the Minitel's keys can be decoded from a real line, with our
+  1200-baud carrier 13 dB louder on it, before the live receiver is written. The short 1200-baud
+  filters let that carrier through and the recording no longer decodes (checked), hence the long
+  ones; the FFT keeps a 49 s recording to about 2 s. The live receiver (a later phase) stays in
+  the package and will be designed for streaming, not borrowed from this.
+
+## 2026-12-08: Blinking is drawn by one shared clock; only blinking cells are redrawn
+- **Decision:** `renderer.js` draws either phase of a blink (`blinkHidden`: the glyph in the
+  background colour, as a concealed cell). `blink.js` holds one timer, driven by the wall clock
+  (0.5 s shown, 0.5 s hidden, from `/api/spec`), that calls the editor and the Virtual Minitel at
+  each change of phase. Each redraws only its blinking cells (clipped), with the editor's grid
+  and caret over them. `render_rgb(blink_hidden=True)` draws the hidden phase in Python, so the
+  node test checks both phases pixel for pixel; `render_png` always shows the shown phase.
+- **Why:** blink was already stored, compiled and emulated correctly, but nothing drew it
+  changing, and the brush did not apply it. A wall-clock phase keeps the two views in step
+  and lets a test know which phase it is looking at. The rate is a [C] assumption until it is
+  measured (PROTOCOL.md §9).
+
+## 2026-12-08: Keyboard focus goes back to the page after a click on a control
+- **Decision:** a click on any button, checkbox, swatch or palette tile hands keyboard focus
+  back to the canvas (a select, once a choice is made). The caret does not move. If a control
+  still has focus when a key is pressed and the caret is placed, the key goes to the page and
+  focus moves to the canvas before the key-up, so Space and Enter type instead of clicking the
+  control again. Exceptions: the page-name box keeps focus while edited, and a control reached
+  with Tab (`:focus-visible`) keeps its usual keys.
+- **Why:** the old key handler ignored every key while an `<input>` had focus, and a ticked
+  checkbox is an input, so typing stopped after "Inverse". Handing focus back is what drawing
+  programs do; keeping Tab-reached controls usable avoids breaking keyboard-only use.
+
+## 2026-12-08: Refuse to send without the USB card; look for it again on every send
+- **Decision:** with `device_out` unset, the only output used is one named like "USB PnP Sound
+  Device". If there is none, Send to Minitel, Send test card and `mts send` stop with "Sound card
+  not found: plug in the USB sound card (USB PnP Sound Device), then try again." and play
+  nothing. `device_out` in `minitel.toml`, or `mts send --device`, chooses another output on
+  purpose. Each send from idle looks for the card again: the editor asks the server
+  (`POST /api/minitel/device`) before showing the dialog, and the sender looks again when it
+  opens its stream.
+- **Why:** falling back to the default output sent a loud modem tone through the laptop's
+  speakers and could never reach the Minitel. The friend should be able to plug the card in and
+  click Send again, without a restart.
+
+## 2026-12-08: Finding a card plugged in later: restart PortAudio (a private sounddevice call)
+- **Decision:** before choosing the device for a new connection, `rescan_devices()` calls
+  `sounddevice._terminate()` then `sounddevice._initialize()`, only when no stream is open. If the
+  module lacks them (an older version, or the tests' stand-in), the list is left as it is.
+- **Options considered:** restart the app (what MAC-SETUP.md used to say); poll the OS's own
+  device APIs (Core Audio, WASAPI), which needs native code per OS.
+- **Why:** PortAudio reads the device list once, at start-up, and has no hot-plug support, so a
+  card plugged in later is invisible until the library restarts. These two functions are private
+  but have been stable for years and are the usual way to do this with sounddevice; the call is
+  isolated in one function and guarded, so a future change would only bring back the restart.

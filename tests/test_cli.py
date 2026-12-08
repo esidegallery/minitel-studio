@@ -10,19 +10,14 @@ from minitel_studio import cli
 
 # Commands that later phases implement, with the phase that implements them.
 STUBS = {
-    "wav": (2, ["page.vdt", "-o", "out.wav"]),
-    "play": (2, ["page.vdt"]),
     "decode": (2, ["in.wav", "--baud", "75"]),
-    "analyse": (2, ["in.wav"]),
     "term": (3, []),
     "probe": (3, []),
-    "compile": (4, ["page.mtp.json", "-o", "page.vdt"]),
     "import-vdt": (4, ["in.vdt", "-o", "page.mtp.json"]),
     "serve": (5, ["services/hello.py", "--transport", "ws"]),
     "virtual": (5, []),
-    "designer": (6, ["--port", "8371"]),
 }
-IMPLEMENTED = {"devices", "config", "render", "demo"}
+IMPLEMENTED = {"devices", "config", "render", "demo", "compile", "wav", "send", "analyse", "designer"}
 
 
 def subcommands() -> set[str]:
@@ -163,7 +158,11 @@ def test_render_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> No
     assert cli.main(["render", str(tmp_path / "missing.vdt")]) == cli.EXIT_FAILURE
     assert "cannot read" in capsys.readouterr().err
     assert cli.main(["render", str(tmp_path / "p.mtp.json")]) == cli.EXIT_FAILURE
-    assert "phase 4" in capsys.readouterr().err
+    assert "cannot read" in capsys.readouterr().err
+    bad = tmp_path / "bad.mtp.json"
+    bad.write_text("{}", encoding="utf-8")
+    assert cli.main(["render", str(bad)]) == cli.EXIT_FAILURE
+    assert "format" in capsys.readouterr().err
 
 
 def test_render_text_survives_a_redirected_stdout(tmp_path: Path) -> None:
@@ -184,3 +183,35 @@ def test_demo(tmp_path: Path) -> None:
     from minitel_studio.demo import demo_page
 
     assert vdt.read_bytes() == demo_page()
+
+
+def test_wav_has_the_preamble_the_page_and_a_tail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from demod import decode
+
+    from minitel_studio.modem.wavio import read_wav
+
+    monkeypatch.chdir(tmp_path)
+    page = tmp_path / "hello.vdt"
+    page.write_bytes(b"AAHello")
+    assert cli.main(["wav", str(page)]) == cli.EXIT_OK
+    assert "wrote" in capsys.readouterr().err
+    samples, rate = read_wav(tmp_path / "hello.wav")
+    assert rate == 48000
+    chars = decode(samples, rate)
+    assert bytes(c.byte for c in chars) == page.read_bytes()
+    assert chars[0].start / rate == pytest.approx(6.0, abs=0.001)  # the default preamble
+    end_of_data = (chars[-1].start + 10 * rate / 1200) / rate
+    assert samples.size / rate - end_of_data == pytest.approx(cli.WAV_TAIL_S, abs=0.01)
+
+    assert cli.main(["analyse", str(tmp_path / "hello.wav")]) == cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert "Sample rate 48000 Hz" in out and "1300 Hz" in out and "data" in out
+
+
+def test_analyse_bad_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    bad = tmp_path / "bad.wav"
+    bad.write_bytes(b"nope")
+    assert cli.main(["analyse", str(bad)]) == cli.EXIT_FAILURE
+    assert "mts analyse" in capsys.readouterr().err
