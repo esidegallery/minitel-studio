@@ -280,14 +280,21 @@ def js_string(text: str) -> str:
     return json.dumps(text)
 
 
+# The paste and undo shortcut: Cmd on a Mac, Ctrl elsewhere.
+SHORTCUT = cdp.META if sys.platform == "darwin" else cdp.CTRL
+
+
 async def paste_text(page: cdp.Cdp, text: str) -> None:
-    """Ctrl+V as the user presses it: the key moves focus to the hidden paste sink, and the
-    browser's own paste lands there (the headless clipboard is empty, so it carries no text and
-    focus comes straight back). Then the same paste event with `text`, as a real clipboard gives."""
+    """Ctrl/Cmd+V as the user presses it: the key moves focus to the hidden paste sink, where the
+    browser's own paste lands (headless, the clipboard is empty: Edge on Windows fires an empty
+    paste there, and focus comes straight back). Then the paste event with `text` at the sink,
+    as a real clipboard gives."""
     await page.js("pastes.length = 0")
-    await page.key("v", modifiers=cdp.CTRL)
+    arms = await page.js("minitelStudio.pasteArms()")
+    await page.key("v", modifiers=SHORTCUT)
     native = await page.js("pastes")
-    assert native == ["paste-sink"] or await page.js("document.activeElement.id") == "paste-sink", native
+    assert await page.js("minitelStudio.pasteArms()") == arms + 1, ("the key did not arm the paste", native)
+    assert native in ([], ["paste-sink"]), native
     assert await page.js(PASTE % (js_string(text), '"paste-sink"')) == "paste-sink"
     assert await page.js("document.activeElement.id") == "canvas-wrap"
 
@@ -311,7 +318,7 @@ async def check_paste(url: str) -> None:
         assert await page.js(UNDO_DEPTH) == depth + 1  # one undo step
 
         # Undo takes the whole paste away.
-        await page.key("z", modifiers=cdp.CTRL)
+        await page.key("z", modifiers=SHORTCUT)
         assert (await page.js(ROW_TEXT % 5)).strip() == "" and (await page.js(ROW_TEXT % 6)).strip() == ""
 
         # Wrapping at the caret's column, and what does not fit is dropped and counted.

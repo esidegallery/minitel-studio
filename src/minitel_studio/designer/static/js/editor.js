@@ -27,7 +27,7 @@ const STATUS_POLL_MS = 700;
 const ROW0_LABEL = "row 0: the Minitel's status row (not part of the page)";
 const FULL_BLOCK = 63; // mosaic bits: every block set
 const BRUSHES = new Set(["brush", "charbrush"]);
-const PASTE_WAIT_MS = 500;
+const PASTE_WAIT_MS = 1000; // how long the paste sink keeps focus if no paste comes
 const BRUSH_TILE_SCALE = 4;
 
 const LINE_HINT = " Shift+click draws a line from the last point; Shift+drag keeps to a row or column.";
@@ -105,6 +105,7 @@ async function start() {
     caret: () => state.caret && { ...state.caret },
     brush: () => ({ ...state.brush }),
     undoDepth: () => state.undo.length,
+    pasteArms: () => pasteArms,
   };
 }
 
@@ -584,8 +585,10 @@ function leadInSpace(row, col, cell) {
 // Ctrl/Cmd+V: the browser pastes only into something editable (Safari, especially), so the key
 // moves focus to a hidden textarea; its paste event carries the text, and focus comes back.
 let pasteTimer = null;
+let pasteArms = 0; // for the browser tests
 
 function armPaste() {
+  pasteArms++;
   const sink = $("paste-sink");
   sink.value = "";
   sink.focus({ preventScroll: true });
