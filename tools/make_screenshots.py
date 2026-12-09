@@ -31,9 +31,11 @@ def screenshots() -> dict[str, bytes]:
     demo = emulate(demo_page())
     out["demo.png"] = render_png(demo, scale=SCALE)
     out["demo_colour.png"] = render_png(demo, scale=SCALE, grey=False)
-    # Test card 2 as the designer sends it, with a fixed version and date so the file is stable.
-    card2 = build_test_card("0.0.0", datetime.date(2026, 12, 9), card=2)
-    out["testcard2.png"] = render_png(emulate(card2), scale=SCALE)
+    # Both test cards as the designer sends them, with a fixed version and date so the files
+    # are stable.
+    for card in (1, 2):
+        data = build_test_card("0.0.0", datetime.date(2026, 12, 9), card=card)
+        out[f"testcard{card}.png"] = render_png(emulate(data), scale=SCALE)
     return out
 
 
