@@ -1289,8 +1289,12 @@ function bindUi() {
     pollStatus();
   });
   $("btn-testcard").addEventListener("click", async () => {
-    await sendToEmulator({ testcard: true });
-    await sendToMinitel({ testcard: true }, "the test card");
+    await sendToEmulator({ testcard: 1 });
+    await sendToMinitel({ testcard: 1 }, "the test card");
+  });
+  $("btn-testcard2").addEventListener("click", async () => {
+    await sendToEmulator({ testcard: 2 });
+    await sendToMinitel({ testcard: 2 }, "test card 2");
   });
   $("vm-close").addEventListener("click", () => { $("vm").hidden = true; });
   $("vm-scale").addEventListener("change", (e) => {

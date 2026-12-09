@@ -26,7 +26,7 @@ from typing import Any
 
 from aiohttp import web
 
-from minitel_studio.demo import demo_page
+from minitel_studio.demo import demo_page, test_card_2
 from minitel_studio.designer.spec import editor_spec
 from minitel_studio.emulator.interpreter import Interpreter
 from minitel_studio.page.compiler import BYTES_PER_SECOND_1200, compile_page
@@ -59,10 +59,17 @@ def default_pages_dir() -> Path:
     return Path.home() / "Documents" / "Minitel Studio" / "pages"
 
 
-def build_test_card(version: str, today: datetime.date | None = None) -> bytes:
-    """The Phase 1 showcase page with the app version and the date drawn in."""
+TEST_CARDS = (1, 2)
+
+
+def build_test_card(version: str, today: datetime.date | None = None, card: int = 1) -> bytes:
+    """Test card 1 (the Phase 1 showcase) or test card 2 (the open questions), with the app
+    version and the date drawn in."""
     today = today or datetime.date.today()
-    return demo_page(subtitle=f"test card {version}", footer=f"Minitel Studio {today.isoformat()}")
+    footer = f"Minitel Studio {today.isoformat()}"
+    if card == 2:
+        return test_card_2(subtitle=f"version {version}", footer=footer)
+    return demo_page(subtitle=f"test card {version}", footer=footer)
 
 
 class PageNameError(ValueError):
@@ -293,8 +300,13 @@ class Designer:
 
     async def _bytes_to_send(self, request: web.Request) -> tuple[bytes, str]:
         body = await read_json(request)
-        if body.get("testcard"):
-            return build_test_card(self.version), "test card"
+        card = body.get("testcard")
+        if card:
+            # true (the original button) or a card number
+            card = 1 if card is True else card
+            if card not in TEST_CARDS:
+                raise PageFormatError(f"no test card {card!r}: there are {TEST_CARDS}")
+            return build_test_card(self.version, card=card), f"test card {card}"
         page = page_from_dict(body.get("page"))
         return compile_page(page).data, repr(page.name)
 

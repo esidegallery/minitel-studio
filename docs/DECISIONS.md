@@ -588,3 +588,15 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 - **Why:** in the device photo the underline sits just under the letters with a dark gap below it.
   On row 9 ours touched the next text row and, at the editor's zoom, read as part of that row's
   background, so it was hard to see. Descenders (g, p, q, y) cross the line, as on a typewriter.
+
+## 2026-12-09: Test card 2 is a second button, and `mts demo --card 2`
+- **Decision:** a **Test card 2** button sits next to Send test card and sends
+  `{"testcard": 2}` (the first button now sends `1`; `true` still means card 1). Card 2 asks the
+  open questions in one photo: the ASCII punctuation in double height with each name, the G2
+  symbols in double size, a zone over a row change, DEL, double width at column 40, writing over
+  a double-size character, the reset after US, and lining over spaces. `mts demo --card 2`
+  renders it, and `docs/screenshots/testcard2.png` is the emulator's answer.
+- **Options considered:** a dropdown beside Send test card (one more click for the friend, and a
+  select is easy to miss).
+- **Why:** the friend follows MAC-SETUP.md word by word, and "click Test card 2" is the simplest
+  instruction. Every line names what it expects, so the photo can be read without the source.

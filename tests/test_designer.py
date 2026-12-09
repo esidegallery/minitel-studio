@@ -25,7 +25,7 @@ from minitel_studio.designer.server import (
     default_pages_dir,
     page_path,
 )
-from minitel_studio.emulator.interpreter import emulate
+from minitel_studio.emulator.interpreter import Interpreter, emulate
 from minitel_studio.page.compiler import compile_page
 from minitel_studio.page.io import page_to_dict
 from minitel_studio.page.model import Page
@@ -191,6 +191,12 @@ def test_virtual_minitel_streams_the_page(tmp_path: Path) -> None:
 
             r = await client.post("/api/emulator/send", json={"testcard": True})
             assert (await r.json())["size"] == len(build_test_card("9.9.9+abcdef0"))
+            r = await client.post("/api/emulator/send", json={"testcard": 1})
+            assert (await r.json())["size"] == len(build_test_card("9.9.9+abcdef0"))
+            r = await client.post("/api/emulator/send", json={"testcard": 2})
+            assert (await r.json())["size"] == len(build_test_card("9.9.9+abcdef0", card=2))
+            r = await client.post("/api/emulator/send", json={"testcard": 3})
+            assert r.status == 400 and "no test card 3" in (await r.json())["error"]
         finally:
             await client.close()
 
@@ -302,6 +308,45 @@ def test_test_card_shows_version_and_date() -> None:
     text = "\n".join("".join(c.ch for c in screen.row_cells(r)) for r in range(1, 25))
     assert "test card 1.2.3+abc1234" in text
     assert "2026-12-07" in text
+
+
+def screen_rows(screen) -> list[str]:
+    return ["".join(c.ch or "." for c in screen.row_cells(r)) for r in range(25)]
+
+
+def test_test_card_2() -> None:
+    """Test card 2 (HARDWARE.md "Round 2 checks"): what the emulator expects on each line."""
+    it = Interpreter()
+    it.feed(build_test_card("1.2.3+abc1234", datetime.date(2026, 12, 9), card=2))
+    s, rows = it.screen, screen_rows(it.screen)
+    assert it.warnings == []
+    assert rows[3].startswith("version 1.2.3+abc1234") and "2026-12-09" in rows[24]
+    # Every ASCII probe, in double height, beside its name.
+    for ch, name in [("`", "grave"), ("{", "l-brace"), ("\\", "bkslash"), ("@", "at")]:
+        row = next(r for r in (6, 8, 10) if f"{ch} {name}" in rows[r])
+        assert s[row, rows[row].index(ch) + 1].size == Size.DOUBLE_HEIGHT  # rows[] is 0-based
+    # G2 in double size, spaced out; m1-telic shows "_" for ß and § (PROTOCOL.md §12 [V]).
+    assert rows[12][4:37:3] == "œŒ__£°±÷←→↓"
+    assert all(s[12, c].size == Size.DOUBLE for c in range(5, 36, 3))
+    # The blue zone wraps: row 15 starts on black and is blue again from its first space.
+    assert rows[14].endswith("then black:      ") and s[14, 40].bg == Colour.BLUE
+    assert rows[15].startswith("BLACK blue-again")
+    assert [s[15, c].bg for c in (1, 5, 6, 7)] == [Colour.BLACK] * 2 + [Colour.BLUE] * 2
+    # DEL erases in place and does not move the cursor.
+    assert rows[16].startswith("DEL: 'A C'=A C  'AYC'=AYC")
+    # Double width at column 40 is narrow, and C wraps to the start of row 18, wide.
+    assert s[17, 40].ch == "B" and s[17, 40].size == Size.NORMAL
+    assert s[18, 1].ch == "C" and s[18, 1].size == Size.DOUBLE_WIDTH
+    # x clips W's top-right; y removes M.
+    assert s[20, 2].ch == "W" and s[19, 3].ch == "x"
+    assert s[20, 6].ch == "y" and [s[r, c].ch for r, c in ((19, 6), (19, 7), (20, 7))] == [" "] * 3
+    # After US: plain white on black.
+    after_us = [s[21, c] for c in range(1, 33)]
+    assert all(c.fg == Colour.WHITE and c.bg == Colour.BLACK and not c.inverse
+               and not c.blink and not c.underline and c.size == Size.NORMAL for c in after_us)
+    # Lining over " a b  c": the emulator underlines the spaces too (§9 [D]).
+    assert rows[22].startswith("Lined: a b  c")
+    assert all(s[22, c].underline for c in range(7, 14)) and not s[22, 14].underline
 
 
 def test_default_pages_dir_is_in_documents() -> None:

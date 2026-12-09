@@ -1,4 +1,4 @@
-"""The showcase page for ``mts demo``: built with the Builder, drawn by the emulator.
+"""The showcase page for ``mts demo`` (test card 1) and test card 2, built with the Builder.
 
 It exercises text, the eight grey levels in brightness order, all 64 mosaics (joined and
 separated), G2 accents and symbols, the four character sizes, attributes and the background
@@ -7,7 +7,7 @@ delimiter rule. The same bytes can be sent to the real Minitel in Phase 2 to com
 
 from minitel_studio.videotex.builder import Builder
 from minitel_studio.videotex.charsets import ALL_BLOCKS
-from minitel_studio.videotex.codes import GREY_ORDER, GREY_PERCENT, Colour, Size
+from minitel_studio.videotex.codes import C0, DEL, GREY_ORDER, GREY_PERCENT, LAST_COL, Colour, Size
 
 GREY_LABELS = {
     Colour.BLACK: "blk",
@@ -89,6 +89,81 @@ def demo_page(subtitle: str = SUBTITLE, footer: str = FOOTER) -> bytes:
     b.bg(Colour.BLUE).text(" blue ").bg(Colour.RED).text(" red ")
     b.bg(Colour.WHITE).fg(Colour.BLACK).text(" white ").bg(Colour.BLACK).fg(Colour.WHITE)
     b.text(" no-space:").bg(Colour.WHITE).text("X")
+
+    b.pos(24, 1).fg(Colour.GREEN).text(footer[:40])
+    return b.bytes()
+
+
+# Test card 2: the questions test card 1 left open (HARDWARE.md, "Round 2 checks"). Each line
+# says what it expects, so a phone photo of the Minitel can be read without the source.
+# G0 characters whose shape on the Minitel 1 is not known yet (PROTOCOL.md §12 [D]), each with
+# the name of its ASCII shape.
+ASCII_PROBES = [
+    ("`", "grave"), ("{", "l-brace"), ("|", "bar"), ("}", "r-brace"),
+    ("~", "tilde"), ("[", "l-square"), ("\\", "bkslash"), ("]", "r-square"),
+    ("_", "lowline"), ("#", "hash"), ("@", "at"),
+]
+PROBES_PER_ROW = 4
+PROBE_WIDTH = 10  # columns per probe: the character, a space, its name
+G2_PROBES = "œŒß§£°±÷←→↓"
+
+
+def test_card_2(subtitle: str = "", footer: str = FOOTER) -> bytes:
+    """Test card 2: G0 punctuation, big G2, a zone over a row change, DEL, double width at
+    column 40, writing over a double-size character, the reset after US, and lining over
+    spaces. The emulator's answers are [C]/[D] guesses; the photo of the Minitel settles them."""
+    b = Builder().clear().cursor(False)
+    b.pos(2, 1).size(Size.DOUBLE).text("TEST CARD 2")
+    b.pos(3, 1).fg(Colour.CYAN).text(subtitle[:40])
+
+    # Rows 4-10: each character in double height (rows 5-10), then its ASCII name.
+    b.pos(4, 1).fg(Colour.YELLOW).text("Does each look like its name?")
+    for i, (ch, name) in enumerate(ASCII_PROBES):
+        row = 6 + 2 * (i // PROBES_PER_ROW)
+        col = 1 + PROBE_WIDTH * (i % PROBES_PER_ROW)
+        b.pos(row, col).size(Size.DOUBLE_HEIGHT).text(ch)
+        b.size(Size.NORMAL).fg(Colour.CYAN).text(" " + name)
+
+    # Rows 11-13: the G2 symbols in double size, spaced out (§12: ß and § show "_" [V]).
+    b.pos(12, 1).fg(Colour.YELLOW).text("G2")
+    for i, ch in enumerate(G2_PROBES):
+        b.pos(12, 5 + 3 * i).size(Size.DOUBLE).text(ch)
+    b.pos(13, 1).fg(Colour.CYAN).text("3rd and 4th (ss, section) show _ here")
+
+    # Rows 14-15: a blue zone that wraps onto the next row (§10 [C]/[D]): the new row starts
+    # on black, and the zone comes back at its first space.
+    b.pos(14, 1).text("Wrap:").bg(Colour.BLUE)
+    b.text(" blue to the end, then black:".ljust(LAST_COL - 5))
+    b.text("BLACK blue-again").bg(Colour.BLACK).text(" ")
+
+    # Row 16: DEL in text erases the cell and does not move the cursor (§7 [D]).
+    b.pos(16, 1).text("DEL: 'A C'=")
+    b.text("AXC").raw([C0.BS, C0.BS, DEL])
+    b.pos(16, 17).text("'AYC'=")
+    b.text("AXC").raw([C0.BS, C0.BS, DEL]).text("Y")
+
+    # Rows 17-18: double width in column 40 has no room (§16 [D]): B is drawn narrow, and C
+    # wraps to row 18, column 1.
+    b.pos(17, 1).text("Wide at col 40 is narrow, C wraps:")
+    b.pos(17, LAST_COL).size(Size.DOUBLE_WIDTH).text("BC")
+    b.pos(18, 4).text("<- C, wide, at the start of row 18")
+
+    # Rows 19-20: writing over part of a double-size character (§16 [D]): x over W's top-right
+    # clips it; y over M's anchor (bottom-left) removes all of M.
+    b.pos(20, 2).size(Size.DOUBLE).text("W")
+    b.pos(19, 3).text("x")
+    b.pos(20, 6).size(Size.DOUBLE).text("M")
+    b.pos(20, 6).text("y")
+    b.pos(20, 10).text("x clips W; y removes M")
+
+    # Row 21: after US every attribute is back to its default (§8 [C/D]). Set many, latch a
+    # blue zone, then US: the line must be plain white on black, with no line under it.
+    b.pos(20, 33).fg(Colour.RED).inverse().blink().underline().bg(Colour.BLUE).size(Size.DOUBLE)
+    b.pos(21, 1).text(" After US: plain white on black?")
+
+    # Row 22: lining over spaces (§9 [D]): which spaces are underlined?
+    b.pos(22, 1).text("Lined:").underline().text(" a b  c").underline(False).text(" ")
+    b.text(" which spaces have a line?")
 
     b.pos(24, 1).fg(Colour.GREEN).text(footer[:40])
     return b.bytes()

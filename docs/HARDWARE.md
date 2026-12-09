@@ -119,7 +119,9 @@ Pictures in [`docs/hardware/2026-12-08/`](hardware/2026-12-08/):
 - [x] "Blink" on the test card blinks on the Minitel: 1 s shown, 1 s hidden (PROTOCOL.md §9 [V]).
 
 ### Round 2 checks (Test card 2)
-Send **Test card 2** from the editor and photograph it. Each line says what it expects.
+Click **Test card 2** in the editor (next to Send test card), or run `mts demo --card 2`, and
+photograph the Minitel. Each line says what it expects. The emulator's version is
+[`docs/screenshots/testcard2.png`](screenshots/testcard2.png).
 - [ ] Row by row: which of `` ` { | } ~ [ \ ] _ # @ `` show their ASCII shape, and what the others show.
 - [ ] The G2 line (`œ Œ ß § £ ° ± ÷ ← → ↓`, spaced out): confirm œ, and that ß and § show `_`.
 - [ ] Background carried over a row change: the second row starts on black and turns blue only

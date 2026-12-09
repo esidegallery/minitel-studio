@@ -334,10 +334,10 @@ def cmd_designer(args: argparse.Namespace) -> int:
 
 
 def cmd_demo(args: argparse.Namespace) -> int:
-    from minitel_studio.demo import demo_page
+    from minitel_studio.demo import demo_page, test_card_2
     from minitel_studio.emulator.interpreter import emulate
 
-    data = demo_page()
+    data = test_card_2() if args.card == 2 else demo_page()
     if args.vdt is not None:
         args.vdt.parent.mkdir(parents=True, exist_ok=True)
         args.vdt.write_bytes(data)
@@ -425,7 +425,11 @@ def build_parser() -> argparse.ArgumentParser:
         "-o", "--output", type=Path, metavar="PNG", help="output PNG (default: next to the page)"
     )
     _add_view_options(p)
-    p = add("demo", cmd_demo, "build the showcase page and render it")
+    p = add("demo", cmd_demo, "build the showcase page (test card 1) or test card 2 and render it")
+    p.add_argument(
+        "--card", type=int, choices=(1, 2), default=1,
+        help="1: the showcase (the designer's test card); 2: test card 2 (default: 1)",
+    )
     p.add_argument(
         "-o", "--output", type=Path, metavar="PNG", default=Path("out/demo.png"),
         help="output PNG (default: out/demo.png)",

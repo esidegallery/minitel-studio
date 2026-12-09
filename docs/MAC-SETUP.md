@@ -77,6 +77,9 @@ After the test card has finished on the Minitel:
    press **⌘ Shift 3** (it saves to the Desktop).
 3. **A screenshot of the Terminal window**: it shows the version and the sound card in use.
 
+If Tim asks for **Test card 2**, click **Test card 2** (next to Send test card) and take the
+same three pictures.
+
 If something goes wrong, the same three pictures help most. Also note what the Minitel did:
 did it show **C**? Did the page appear? Were there odd blocks or missing letters?
 
