@@ -11,6 +11,7 @@ import unicodedata
 from minitel_studio.videotex.codes import (
     ACCENT_COMBINING,
     C0,
+    G0_DISPLAY,
     G1_LETTER_RANGE,
     G2_SYMBOLS,
     MOSAIC_BASE,
@@ -26,6 +27,8 @@ ALL_BLOCKS = (1 << MOSAIC_BLOCKS) - 1  # bits6 value with every block set
 
 _SYMBOL_TO_CODE = {ch: code for code, ch in G2_SYMBOLS.items()}
 _COMBINING_TO_ACCENT = {mark: accent for accent, mark in ACCENT_COMBINING.items()}
+_DISPLAY_TO_G0 = {ch: code for code, ch in G0_DISPLAY.items()}
+_G0_ALIASES = {chr(code): ch for code, ch in G0_DISPLAY.items()}  # "^" -> "↑"
 
 
 # --- G1 mosaics ------------------------------------------------------------------------------
@@ -87,6 +90,16 @@ def mosaic_to_sextant(bits6: int) -> str:
 # --- G0 / G2 text ------------------------------------------------------------------------------
 
 
+def g0_char(code: int) -> str:
+    """The Unicode character the Minitel draws for G0 ``code``: ASCII, except 0x5E is ↑ (§12 [V])."""
+    return G0_DISPLAY.get(code, chr(code))
+
+
+def normalize_char(ch: str) -> str:
+    """The character a text cell holds for ``ch``: "^" becomes "↑", since 0x5E shows as ↑."""
+    return _G0_ALIASES.get(ch, ch)
+
+
 def compose_accent(accent: int, letter: str) -> str | None:
     """Combine a G2 accent code with a base letter, e.g. (ACUTE, 'e') -> 'é'.
 
@@ -111,6 +124,8 @@ def encode_char(ch: str) -> bytes:
     Raises ValueError for characters the Minitel cannot show.
     """
     code = ord(ch)
+    if ch in _DISPLAY_TO_G0:
+        return bytes([_DISPLAY_TO_G0[ch]])
     if PRINTABLE_FIRST <= code <= PRINTABLE_LAST:
         return bytes([code])
     if ch in _SYMBOL_TO_CODE:
@@ -143,7 +158,8 @@ def encode_text(text: str, errors: str = "strict") -> bytes:
 
 
 def decode_text(data: bytes) -> str:
-    """Decode G0 bytes with SS2 sequences back to Unicode. Inverse of :func:`encode_text`.
+    """Decode G0 bytes with SS2 sequences back to Unicode. Inverse of :func:`encode_text`,
+    except that 0x5E always decodes as "↑".
 
     Only text is understood: any other control byte raises ValueError.
     """
@@ -152,7 +168,7 @@ def decode_text(data: bytes) -> str:
     while i < len(data):
         b = data[i]
         if PRINTABLE_FIRST <= b <= PRINTABLE_LAST:
-            out.append(chr(b))
+            out.append(g0_char(b))
             i += 1
         elif b == C0.SS2 and i + 1 < len(data):
             nxt = data[i + 1]

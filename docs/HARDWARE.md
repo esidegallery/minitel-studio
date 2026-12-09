@@ -62,24 +62,76 @@ Record what has actually been seen on the device. Tim fills this in, and Claude 
   The flow is now: click OK (the carrier starts), then press Connexion/Fin within 5 s, and the
   page follows after 6 s of carrier (PROTOCOL.md §4 [V]).
 
-### MVP checks (to do, from the Mac)
-- [ ] `mts send` / "Send to Minitel" plays to **USB PnP Sound Device** without changing the Mac's
-      default output (the device is named in Terminal and in the editor's status bar).
+### 2026-12-08: the test card on the friend's M1 MacBook (`main` at 99a0e6b)
+Pictures in [`docs/hardware/2026-12-08/`](hardware/2026-12-08/):
+[the Minitel](hardware/2026-12-08/testcard_minitel.jpg),
+[the editor's Virtual Minitel](hardware/2026-12-08/testcard_emulator.png) and
+[the Terminal window](hardware/2026-12-08/terminal_macos.jpg) (the user's name is blacked out).
+
+- **Install [V]:** the one-command install (`curl … install.sh | bash`, MAC-SETUP.md §1) worked
+  first time on the M1. On first launch uv printed a yellow "Failed to patch the install name of
+  the dynamic library for …/python3.14" warning; it is harmless (everything after it worked).
+- **Hot-plug [V]:** Minitel Studio started with the card unplugged ("Audio output: none. Sound card
+  not found…"). After the card was plugged in, the next Send found it without a restart:
+  "Audio output: USB PnP Sound Device (Core Audio, #1) (USB card)".
+- **Connect [V]:** OK, then Connexion/Fin: connecting at 12:05:50, connected at 12:05:56, so the
+  6 s lead-in works (PROTOCOL.md §4).
+- **Repeated sends [V]:** four test cards sent while connected, each straight through with no
+  reconnect.
+- **What the test card shows on the Minitel** (photo against the Virtual Minitel):
+  - **Lower case [V]:** "Bonjour Minitel" shows small letters.
+  - **G0 0x5E [V]:** `^` shows as **↑** (an up arrow), on both "small letters" lines.
+  - **Grey levels [V]:** the 8 bars run dark to bright in the expected order (PROTOCOL.md §6).
+    Blue, red and magenta are hard to tell apart on the CRT, so avoid relying on them as three
+    distinct shades.
+  - **Mosaics [V]:** the 64 joined forms and the separated row look as expected.
+  - **G2 [V]:** é è à ç ê ë î ô ù û, £ ° ± ÷ ← → ↓ Œ and œ all show (œ is small in the photo but
+    present). **§ (SS2 27) and ß (SS2 7B) show as `_`**: this Minitel lacks them.
+  - **Sizes [V]:** double height ("Tall"), double width ("wide") and double size ("Big").
+  - **Inverse, lining (underline), conceal [V]:** "Inverse" is inverted, "Lined" has a solid
+    underline the full width of each cell, and the concealed word is hidden ("<-conceal" shows).
+    The device's underline sits just under the letters with a dark gap below; ours was on the
+    cell's last row and merged with the next row, so it was moved up one row. The space before
+    "Lined" (the delimiter that starts the lining) is **not** underlined on the device; the
+    emulator underlines it (see Round 2 checks).
+  - **Background at a delimiter [V]:** "Bg: blue red white" has its backgrounds from the spaces,
+    and "no-space:X" stays uncoloured (a background change with no delimiter does nothing).
+  - **Blink [V]:** Tim reports "Blink" is **1 s shown, 1 s hidden** (a 2 s period). In the
+    photo it is in its hidden phase.
+
+### MVP checks (from the Mac)
+- [x] `mts send` / "Send to Minitel" plays to **USB PnP Sound Device** without changing the Mac's
+      default output (the device is named in Terminal and in the editor's status bar). (2026-12-08)
+- [x] With the card unplugged at start, plugging it in and clicking Send again works without
+      restarting the app. (2026-12-08)
 - [ ] With the card unplugged, Send says "Sound card not found: plug in the USB sound card (USB
-      PnP Sound Device), then try again." and nothing plays through the Mac's speakers. Plugging
-      the card in and clicking Send again works without restarting the app.
-- [ ] Carrier first: click **OK** (the carrier starts and the countdown shows 5, 4, 3, 2, 1),
-      press **Connexion/Fin** during the countdown: the Minitel shows **C** and stays on it, and
-      the page follows after 6 s of carrier (no 2100 Hz tone; PROTOCOL.md §4 [V]).
+      PnP Sound Device), then try again." and nothing plays through the Mac's speakers.
+- [x] Carrier first: click **OK**, press **Connexion/Fin** during the countdown: the Minitel shows
+      **C** and the page follows after 6 s of carrier (PROTOCOL.md §4 [V]). (2026-12-08)
 - [ ] **Cancel** during the countdown stops the carrier: the Minitel goes back to **F**.
-- [ ] At −3 dBFS with the card's output at 100 % the page displays without SUB error blocks.
-      If not, note the output volume that works.
-- [ ] A second send while still connected goes straight through, with no new preamble and no
-      drop to F (the carrier is held between sends).
+- [x] At −3 dBFS the page displays without SUB error blocks (2026-12-08; the card's output
+      volume was not recorded).
+- [x] A second send while still connected goes straight through, with no new preamble and no
+      drop to F (the carrier is held between sends). (2026-12-08, four sends)
 - [ ] "Hang up" brings the Minitel back to **F**.
-- [ ] The test card matches the editor's Virtual Minitel (photo of both).
-- [ ] "Blink" on the test card blinks on the Minitel. A short phone video gives its rate; the
-      designer assumes 0.5 s shown, 0.5 s hidden (PROTOCOL.md §9 [C]).
+- [x] The test card matches the editor's Virtual Minitel (photo of both), apart from ↑ for `^`,
+      `_` for § and ß, and the heavier underline. (2026-12-08)
+- [x] "Blink" on the test card blinks on the Minitel: 1 s shown, 1 s hidden (PROTOCOL.md §9 [V]).
+
+### Round 2 checks (Test card 2)
+Click **Test card 2** in the editor (next to Send test card), or run `mts demo --card 2`, and
+photograph the Minitel. Each line says what it expects. The emulator's version is
+[`docs/screenshots/testcard2.png`](screenshots/testcard2.png).
+- [ ] Row by row: which of `` ` { | } ~ [ \ ] _ # @ `` show their ASCII shape, and what the others show.
+- [ ] The G2 line (`œ Œ ß § £ ° ± ÷ ← → ↓`, spaced out): confirm œ, and that ß and § show `_`.
+- [ ] Background carried over a row change: the second row starts on black and turns blue only
+      after its first space (PROTOCOL.md §10 [D]).
+- [ ] DEL (0x7F) in text: the marked letter is erased and the cursor does not move (§7 [D]).
+- [ ] Double width at column 40: drawn at normal width, and the next character wraps (§16 [D]).
+- [ ] Overwriting part of a double-size character: the big glyph is clipped (§16 [D]).
+- [ ] Attributes reset after US: text after the US is white on black, normal size (§8 [C/D]).
+- [ ] Lining with spaces inside: is the space that starts the zone underlined? Are the spaces
+      between the lined words? (PROTOCOL.md §9 [D])
 
 ## Milestone log
 
@@ -88,6 +140,7 @@ Record what has actually been seen on the device. Tim fills this in, and Claude 
 | 2026-12-03 | hxc2001 test WAV 1, one-way wiring | works | Windows and M1 Mac |
 | 2026-12-03 | hxc2001 test WAV 2, one-way wiring | works | Windows and M1 Mac |
 | 2026-12-03 | Recording of Minitel keystrokes (75 baud) saved to `tests/fixtures/` | works | zero parity errors; see the session log |
+| 2026-12-08 | Test card from the editor, friend's M1 MacBook, one-command install | works | 6 s connect, four sends while connected; see the session log |
 | | A: own `mts wav` page displays | | |
 | | B: two-way `mts term` | | |
 | | C: compiled designer pages | | |
@@ -101,18 +154,19 @@ table name the page to use and what to look for.
 
 | Feature | Works? | Notes |
 |---|---|---|
-| Lower-case display | | |
-| G2 accents (é è à ç ...) | | |
-| G2 symbols (£ ° ± ÷ ← → ↓ § œ) | | |
-| All 64 mosaics, joined | | |
-| Separated mosaics | | |
-| 8 grey levels distinguishable | | |
-| Double height / width / size | | |
-| Blink | | |
-| Inverse | | |
-| Underline (lining) | | |
-| Conceal / reveal | | |
-| Background change only at delimiter (as spec) | | |
+| Lower-case display | yes [V] | 2026-12-08 test card |
+| G2 accents (é è à ç ...) | yes [V] | 2026-12-08 test card |
+| G2 symbols (£ ° ± ÷ ← → ↓ § œ) | mostly [V] | £ ° ± ÷ ← → ↓ Œ œ show; **§ and ß show `_`** (2026-12-08) |
+| G0 0x5E (`^`) | ↑ [V] | an up arrow, not a caret (2026-12-08) |
+| All 64 mosaics, joined | yes [V] | 2026-12-08 test card |
+| Separated mosaics | yes [V] | 2026-12-08 test card |
+| 8 grey levels distinguishable | in order [V] | blue, red and magenta are hard to tell apart on the CRT |
+| Double height / width / size | yes [V] | 2026-12-08 test card |
+| Blink | yes [V] | 1 s shown, 1 s hidden (2026-12-08) |
+| Inverse | yes [V] | 2026-12-08 test card |
+| Underline (lining) | yes [V] | a solid line the full cell width, heavier than our first emulator drawing |
+| Conceal / reveal | conceal [V] | the concealed word is hidden; reveal untested |
+| Background change only at delimiter (as spec) | yes [V] | "no-space:X" stays uncoloured (2026-12-08) |
 | Attributes reset after US | | |
 | REP | | |
 | ENQROM answer (`ESC 39 7B`) | | |

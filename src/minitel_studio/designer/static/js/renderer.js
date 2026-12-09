@@ -48,7 +48,7 @@ export function palette(spec, grey) {
 }
 
 function glyphRows(spec, ch) {
-  return spec.font.glyphs[ch] || spec.font.fallback;
+  return spec.font.glyphs[spec.aliases[ch] ?? ch] || spec.font.fallback;
 }
 
 // Draw `rows` (arrays of cells for screen rows firstRow, firstRow+1, ...) into RGBA pixels.
@@ -100,7 +100,7 @@ export function renderCells(spec, rows, firstRow, options = {}) {
   // The glyph as rows of booleans, (ch*hf) x (cw*wf), underline included.
   function glyphPixels(cell, wf, hf) {
     const bitmap = glyphRows(spec, cell.ch).slice();
-    if (cell.underline) bitmap[bitmap.length - 1] = (1 << cw) - 1;
+    if (cell.underline) bitmap[spec.font.underlineRow] = (1 << cw) - 1; // PROTOCOL.md §9 [V]
     const out = [];
     for (const bits of bitmap) {
       const line = [];

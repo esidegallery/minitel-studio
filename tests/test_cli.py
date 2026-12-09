@@ -185,6 +185,14 @@ def test_demo(tmp_path: Path) -> None:
     assert vdt.read_bytes() == demo_page()
 
 
+def test_demo_card_2(tmp_path: Path) -> None:
+    out, vdt = tmp_path / "card2.png", tmp_path / "card2.vdt"
+    assert cli.main(["demo", "--card", "2", "-o", str(out), "--vdt", str(vdt)]) == cli.EXIT_OK
+    from minitel_studio.demo import test_card_2
+
+    assert vdt.read_bytes() == test_card_2() and out.read_bytes().startswith(b"\x89PNG")
+
+
 def test_wav_has_the_preamble_the_page_and_a_tail(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

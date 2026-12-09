@@ -21,7 +21,7 @@ from minitel_studio.emulator.cell import (
 )
 from minitel_studio.emulator.interpreter import ERROR_GLYPH  # a page may hold SUB's symbol
 from minitel_studio.page.model import PAGE_ROWS, Page
-from minitel_studio.videotex.charsets import encode_char, is_mosaic_code
+from minitel_studio.videotex.charsets import encode_char, is_mosaic_code, normalize_char
 from minitel_studio.videotex.codes import COLOUR_COUNT, COLS, FIRST_COL, FIRST_ROW, Size
 
 FORMAT = "minitel-page"
@@ -142,7 +142,7 @@ def _cell_from_layers(chars: dict[str, str], row: int, col: int) -> Cell:
         if fit_size(size, row, col) != size:
             raise _fail(f"{_where('flags', row, col)}: this size does not fit here "
                         "(no double height on row 1, no double width in column 40)")
-        return Cell(text, MODE_TEXT, **attrs)
+        return Cell(normalize_char(text), MODE_TEXT, **attrs)  # "^" -> "↑" (§12 [V])
     if mode == MODE_MOSAIC:
         if not is_mosaic_code(ord(text)):
             raise _fail(f"{_where('text', row, col)}: {text!r} is not a mosaic character")

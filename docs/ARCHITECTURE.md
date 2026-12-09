@@ -211,9 +211,11 @@ protocol numbers), `/api/status`, `GET /api/pages`, `GET|PUT /api/pages/{name}`,
 `POST /api/validate|compile|export.vdt`, `POST /api/emulator/send` with
 `GET /api/emulator/stream` (server-sent events: the server emulates the bytes at 120 bytes/s
 and streams the screen), and `POST /api/minitel/send|hangup`. The front end is
-`static/index.html`, `style.css` and three modules: `js/renderer.js` (shared by the editor and
-the Virtual Minitel), `js/model.js` (the page and its editing rules) and `js/editor.js` (the
-UI). `tests/test_designer_js.py` runs the first two under node and compares them with Python.
+`static/index.html`, `style.css` and these modules: `js/renderer.js` (shared by the editor and
+the Virtual Minitel), `js/model.js` (the page and its editing rules), `js/blink.js` (one clock
+for blinking), `js/paste.js` (converting and laying out pasted text), `js/lines.js` (the
+brushes' Shift lines) and `js/editor.js` (the UI). `tests/test_designer_js.py` runs renderer and
+model under node and compares them with Python, and unit-tests paste and lines there too.
 The plan below is the full designer; what the MVP leaves out is listed in §9.
 
 - `mts designer [--pages DIR]` starts aiohttp on `http://127.0.0.1:8370` and opens the browser.
@@ -377,3 +379,22 @@ Phases 0 and 1 are done. The table above is kept for reference; the order is now
 | USB mic input: mono, high gain, often with 2–5 V "plug-in power" bias | Capacitor or transformer coupling plus attenuation in the interface circuit; see `HARDWARE.md` |
 | Audio clock drift between interface and Minitel | The demodulator resynchronises on every start bit; fine at these rates |
 | The designer UI grows large | Plain ES modules per tool; keep logic in Python where possible |
+
+## 11. Known issues
+
+Behaviour we know is imperfect and have chosen to leave for now. Each one is visible to the
+user (a warning, a note) rather than silently wrong.
+
+- **Column-40 cell after a clipped double-size delimiter** (compiler; found 2026-12-09 with
+  `tests/pagegen.py`'s random page, seed 1643 when the alphabet includes ↑; also on `main`).
+  - The setup: a text cell in column 40 takes its zone (its background, conceal or lining)
+    from a double-size space further left on the row, and later cells have overwritten part of
+    that space's big character. The compiler then needs the zone again, for example after a US.
+  - Why it fails: the zone can only come back at a delimiter (PROTOCOL.md §10).
+    - Rewriting the clipped double-size space would cover its neighbours again, and the
+      compiler does not rewrite the cells it would destroy.
+    - Column 40 leaves no room to write a fresh space just before the cell.
+  - What happens now: `compile_page` warns for that cell ("a background, conceal or underline
+    change in text needs a space…"). The editor marks it with a red corner, and the Minitel
+    shows it with the default background.
+  - A fix would rewrite the clipped run after the delimiter. It is rare enough to wait.

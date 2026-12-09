@@ -9,7 +9,7 @@ from minitel_studio.emulator.png import decode_png_rgb, encode_png
 from minitel_studio.emulator.render import COLOUR_RGB, grey_rgb, render_png, render_text
 from minitel_studio.emulator.screen import Screen
 from minitel_studio.videotex.builder import B
-from minitel_studio.videotex.codes import CELL_HEIGHT, CELL_WIDTH, Colour, Size
+from minitel_studio.videotex.codes import CELL_HEIGHT, CELL_WIDTH, UNDERLINE_ROW, Colour, Size
 
 WHITE, BLACK = (255, 255, 255), (0, 0, 0)
 
@@ -97,10 +97,14 @@ def test_inverse_swaps_colours() -> None:
     assert img.px(1, 1, 7, 0) == WHITE and BLACK in img.cell(1, 1)
 
 
-def test_underline_is_the_bottom_row() -> None:
+def test_underline_sits_below_the_letters() -> None:
+    """PROTOCOL.md §9 [V]: a solid line the full cell width, one row below the baseline, with a
+    dark row under it so it does not merge into the next text row (as in the device photo)."""
     img = Image(B().underline().text(" A"))
-    assert all(img.px(1, 2, x, CELL_HEIGHT - 1) == WHITE for x in range(CELL_WIDTH))
-    assert img.px(1, 2, 0, CELL_HEIGHT - 2) == BLACK
+    assert all(img.px(1, 2, x, UNDERLINE_ROW) == WHITE for x in range(CELL_WIDTH))
+    assert UNDERLINE_ROW == CELL_HEIGHT - 2
+    assert all(img.px(1, 2, x, CELL_HEIGHT - 1) == BLACK for x in range(CELL_WIDTH))
+    assert img.px(1, 2, 0, UNDERLINE_ROW - 1) == BLACK
 
 
 def test_conceal_hides_the_glyph_until_revealed() -> None:

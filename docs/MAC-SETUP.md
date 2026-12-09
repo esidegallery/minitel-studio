@@ -15,6 +15,8 @@ administrator password.
 
 3. Wait. The first time takes a few minutes, because it downloads Python and what Minitel
    Studio needs. When it is ready, the editor opens in your web browser by itself.
+   The first time, Terminal may show a yellow warning, **"Failed to patch the install name of
+   the dynamic library for …"**. It is harmless: ignore it.
 4. If the Mac asks **"Terminal would like to access files in your Documents folder"**, click
    **OK**. Your pages are saved in *Documents → Minitel Studio → pages*.
 
@@ -60,6 +62,11 @@ looks for it every time, and never plays through the Mac's own speakers.
 
 - Draw with the **Mosaic brush** (left button draws, right button or Alt erases), or pick the
   **Text** tool, click on the page and type. Choose colours on the right.
+- With the Text tool you can also **paste** text (⌘V). It wraps to fit, and characters the
+  Minitel does not have are changed (€ becomes EUR) or shown as a dotted box.
+- The **Character brush** paints whole squares with one character: type a key or click a
+  character on the right to choose it.
+- With either brush, hold **Shift** and click to draw a straight line from the last point.
 - **Send to emulator** shows the page on the Virtual Minitel, at the Minitel's real speed.
 - **Send to Minitel** sends it to the real one. The first time, the same box appears
   (OK, then Connexion/Fin). While the Minitel still shows C, more pages go straight through.
@@ -74,6 +81,9 @@ After the test card has finished on the Minitel:
 2. **A screenshot of the editor** with the Virtual Minitel showing the same test card:
    press **⌘ Shift 3** (it saves to the Desktop).
 3. **A screenshot of the Terminal window**: it shows the version and the sound card in use.
+
+If Tim asks for **Test card 2**, click **Test card 2** (next to Send test card) and take the
+same three pictures.
 
 If something goes wrong, the same three pictures help most. Also note what the Minitel did:
 did it show **C**? Did the page appear? Were there odd blocks or missing letters?

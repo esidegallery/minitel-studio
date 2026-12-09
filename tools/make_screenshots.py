@@ -1,4 +1,4 @@
-"""Render the test pages and the demo to docs/screenshots/ (grey, scale 2).
+"""Render the test pages, the demo and test card 2 to docs/screenshots/ (grey, scale 2).
 
     python tools/make_screenshots.py
 
@@ -8,7 +8,10 @@ re-run this after any change to the interpreter, renderer or font, then look at 
 
 from pathlib import Path
 
+import datetime
+
 from minitel_studio.demo import demo_page
+from minitel_studio.designer.server import build_test_card
 from minitel_studio.emulator.interpreter import emulate
 from minitel_studio.emulator.render import render_png
 
@@ -28,6 +31,11 @@ def screenshots() -> dict[str, bytes]:
     demo = emulate(demo_page())
     out["demo.png"] = render_png(demo, scale=SCALE)
     out["demo_colour.png"] = render_png(demo, scale=SCALE, grey=False)
+    # Both test cards as the designer sends them, with a fixed version and date so the files
+    # are stable.
+    for card in (1, 2):
+        data = build_test_card("0.0.0", datetime.date(2026, 12, 9), card=card)
+        out[f"testcard{card}.png"] = render_png(emulate(data), scale=SCALE)
     return out
 
 

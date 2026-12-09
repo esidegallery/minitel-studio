@@ -17,17 +17,26 @@ import {
 } from "./renderer.js";
 import { Page, delimiterZone, isDelimiter, makeCell, sameCell, sameZone, zoneOf } from "./model.js";
 import { blinkHidden, onBlink } from "./blink.js";
+import { chooseAxis, linePoints, lockToAxis } from "./lines.js";
+import { canShow, layoutPaste, pasteNotice } from "./paste.js";
 
 const $ = (id) => document.getElementById(id);
 const UNDO_LIMIT = 200;
 const COMPILE_DELAY_MS = 250;
 const STATUS_POLL_MS = 700;
 const ROW0_LABEL = "row 0: the Minitel's status row (not part of the page)";
+const FULL_BLOCK = 63; // mosaic bits: every block set
+const BRUSHES = new Set(["brush", "charbrush"]);
+const PASTE_WAIT_MS = 1000; // how long the paste sink keeps focus if no paste comes
+const BRUSH_TILE_SCALE = 4;
 
+const LINE_HINT = " Shift+click draws a line from the last point; Shift+drag keeps to a row or column.";
 const HINTS = {
-  text: "Click a cell to place the caret, then type. Arrows move, Backspace deletes, Enter starts the next line. " +
-    "A background colour starts at a space: the cell before the text takes the colour too.",
-  brush: "Draw mosaic pixels (80 × 72). Left button draws, right button or Alt erases. Colours: the swatches.",
+  text: "Click a cell to place the caret, then type or paste (Ctrl/Cmd+V). Arrows move, Backspace deletes, " +
+    "Enter starts the next line. A background colour starts at a space: the cell before the text takes the colour too.",
+  brush: "Draw mosaic pixels (80 × 72). Left button draws, right button or Alt erases." + LINE_HINT,
+  charbrush: "Paint whole cells with the brush character. Type a key or click a tile to choose it. " +
+    "Left button paints, right button or Alt erases." + LINE_HINT,
   eraser: "Click or drag to clear cells.",
   eyedropper: "Click a cell to copy its colours, attributes and mosaic.",
 };
@@ -44,6 +53,9 @@ const state = {
   dw: false,
   separated: false,
   mosaic: null, // selected mosaic char
+  brush: null, // the Character brush: {ch, mode}; the full block until one is chosen
+  lastPoint: { brush: null, charbrush: null }, // where each brush last painted, for Shift+click
+  shift: false, // Shift is held: show the line a Shift+click would draw
   caret: null, // {row, col, startCol}
   hover: null,
   zoom: 2,
@@ -68,6 +80,7 @@ const state = {
 async function start() {
   spec = await getJSON("/api/spec");
   page = new Page(spec);
+  state.brush = { ch: mosaicChar(spec, FULL_BLOCK), mode: MODE_MOSAIC };
   state.fg = spec.defaults.fg;
   state.bg = spec.defaults.bg;
   $("st-version").textContent = `v${spec.version}`;
@@ -87,7 +100,13 @@ async function start() {
     blinkVirtualMinitel();
   });
   // Read-only view for the headless-browser tests (tests/test_designer_browser.py) and debugging.
-  window.minitelStudio = { page: () => page.toDict(), caret: () => state.caret && { ...state.caret } };
+  window.minitelStudio = {
+    page: () => page.toDict(),
+    caret: () => state.caret && { ...state.caret },
+    brush: () => ({ ...state.brush }),
+    undoDepth: () => state.undo.length,
+    pasteArms: () => pasteArms,
+  };
 }
 
 // --- HTTP -----------------------------------------------------------------------------------
@@ -214,12 +233,41 @@ function drawOverlays(ctx) {
     ctx.fill();
   }
   if (state.hover && state.tool !== "text") outlineCell(ctx, state.hover.row, state.hover.col, "rgba(255,255,255,0.5)");
+  drawLinePreview(ctx);
   if (state.tool === "text" && state.caret) {
     const size = currentSize();
     const w = size & spec.size.doubleWidth ? 2 : 1;
     const h = size & spec.size.doubleHeight ? 2 : 1;
     outlineCell(ctx, state.caret.row - (h - 1), state.caret.col, "#4f8cff", w, h, 2);
   }
+}
+
+// While Shift is held over the page with a brush: the line a click would draw.
+function drawLinePreview(ctx) {
+  const points = linePreview();
+  if (!points) return;
+  const g = spec.geometry;
+  const [cw, ch] = cellPixels();
+  ctx.fillStyle = "rgba(79, 140, 255, 0.55)";
+  for (const [x, y] of points) {
+    if (state.tool === "charbrush") {
+      ctx.fillRect((x - g.firstCol) * cw, y * ch, cw, ch);
+    } else {
+      const heights = spec.mosaic.blockHeights;
+      const top = heights.slice(0, y % 3).reduce((a, b) => a + b, 0);
+      const row = Math.floor(y / 3) + 1; // +1: below the row 0 strip
+      ctx.fillRect(x * spec.mosaic.blockWidth * state.zoom, row * ch + top * state.zoom,
+        spec.mosaic.blockWidth * state.zoom, heights[y % 3] * state.zoom);
+    }
+  }
+}
+
+function linePreview() {
+  if (stroke || !state.shift || !state.hover || !BRUSHES.has(state.tool)) return null;
+  const last = state.lastPoint[state.tool];
+  if (!last) return null;
+  const here = brushPoint(state.hover);
+  return linePoints(last[0], last[1], here[0], here[1]);
 }
 
 function outlineCell(ctx, row, col, colour, w = 1, h = 1, width = 1) {
@@ -265,6 +313,10 @@ function buildGlyphPalettes() {
   for (let bits = 0; bits < 64; bits++) {
     const ch = mosaicChar(spec, bits);
     mosaics.append(glyphButton(ch, MODE_MOSAIC, `mosaic ${bits}`, () => {
+      if (state.tool === "charbrush") {
+        setBrush(ch, MODE_MOSAIC);
+        return;
+      }
       state.mosaic = ch;
       typeCell(mosaicCell(ch));
       updatePanel();
@@ -273,8 +325,22 @@ function buildGlyphPalettes() {
   const chars = $("chars");
   chars.textContent = "";
   for (const ch of spec.paletteChars) {
-    chars.append(glyphButton(ch, MODE_TEXT, ch, () => typeChar(ch)));
+    const button = glyphButton(ch, MODE_TEXT, ch, () => (state.tool === "charbrush" ? setBrush(ch, MODE_TEXT) : typeChar(ch)));
+    if (!supported(ch)) {
+      button.classList.add("unsupported");
+      button.title = unsupportedMessage(ch);
+    }
+    chars.append(button);
   }
+}
+
+// The device profile (PROTOCOL.md §12 [V]): characters this Minitel lacks and shows as "_".
+function supported(ch) {
+  return !spec.profile.unsupported.includes(ch);
+}
+
+function unsupportedMessage(ch) {
+  return `${ch} is not on this Minitel (${spec.profile.name}): it shows as ${spec.profile.shownAs}`;
 }
 
 function glyphButton(ch, mode, title, onClick) {
@@ -299,10 +365,13 @@ function redrawGlyphs() {
       mode: button.dataset.mode,
       fg: state.fg,
       bg: state.bg,
-      underline: button.dataset.mode === MODE_MOSAIC && state.separated,
+      underline: state.separated, // lining: separated mosaics, underlined text
     });
     paint(button.querySelector("canvas"), renderCell(spec, cell, { grey: state.grey }), 2);
-    button.classList.toggle("active", button.dataset.mode === MODE_MOSAIC && button.dataset.ch === state.mosaic);
+    const chosen = state.tool === "charbrush"
+      ? button.dataset.mode === state.brush.mode && button.dataset.ch === state.brush.ch
+      : button.dataset.mode === MODE_MOSAIC && button.dataset.ch === state.mosaic;
+    button.classList.toggle("active", chosen);
   }
 }
 
@@ -322,7 +391,47 @@ function updatePanel() {
   $("attr-dw").checked = state.dw;
   $("attr-separated").checked = state.separated;
   redrawGlyphs();
+  drawBrushTile();
   draw();
+}
+
+// --- Character brush ------------------------------------------------------------------------
+
+// The cell the Character brush paints: the brush character in the current colours and
+// attributes, always single size (lining: separated for a mosaic, underlined for text).
+function brushCell() {
+  const { ch, mode } = state.brush;
+  if (mode === MODE_MOSAIC) return mosaicCell(ch);
+  return makeCell(spec, { ...textCell(ch), size: spec.size.normal });
+}
+
+function setBrush(ch, mode) {
+  if (mode === MODE_TEXT) {
+    ch = spec.aliases[ch] ?? ch; // "^" -> "↑" (PROTOCOL.md §12 [V])
+    if (!(ch in spec.font.glyphs) || ch === spec.errorGlyph) {
+      toast(`The Minitel has no “${ch}”.`);
+      return;
+    }
+  }
+  state.brush = { ch, mode };
+  updatePanel();
+  // Like typing: a character this Minitel lacks (§, ß) is allowed, with the warning; the
+  // compiler flags each cell painted with it (DECISIONS.md 2026-12-09).
+  if (mode === MODE_TEXT && !canShow(spec, ch)) toast(unsupportedMessage(ch), false, true);
+}
+
+function brushName() {
+  const { ch, mode } = state.brush;
+  if (mode === MODE_MOSAIC) return `mosaic ${mosaicBits(spec, ch.charCodeAt(0))}`;
+  return ch === " " ? "space" : `“${ch}”`;
+}
+
+function drawBrushTile() {
+  const canvas = $("brush-tile");
+  canvas.width = spec.geometry.cellWidth * BRUSH_TILE_SCALE;
+  canvas.height = spec.geometry.cellHeight * BRUSH_TILE_SCALE;
+  paint(canvas, renderCell(spec, brushCell(), { grey: state.grey }), BRUSH_TILE_SCALE);
+  $("brush-name").textContent = brushName();
 }
 
 // --- tools ----------------------------------------------------------------------------------
@@ -333,6 +442,14 @@ function setTool(tool) {
     button.classList.toggle("active", button.dataset.tool === tool);
   }
   $("tool-hint").textContent = HINTS[tool];
+  const brush = tool === "charbrush";
+  $("brush-panel").hidden = !brush;
+  // The Character brush paints single-size cells: the double-size toggles do not apply.
+  for (const id of ["attr-dh", "attr-dw"]) $(id).disabled = brush;
+  for (const small of document.querySelectorAll(".palette-action")) {
+    small.textContent = brush ? "click to choose the brush" : "click to type at the caret";
+  }
+  redrawGlyphs();
   draw();
 }
 
@@ -348,6 +465,7 @@ function textCell(ch) {
     bg: state.bg,
     blink: state.blink,
     inverse: state.inverse,
+    underline: state.separated, // lining: in text, an underline (serial: it starts at a space)
     size: currentSize(),
   });
 }
@@ -421,6 +539,7 @@ function redo() {
 // --- text tool ------------------------------------------------------------------------------
 
 function typeChar(ch) {
+  ch = spec.aliases[ch] ?? ch; // "^" gives "↑": 0x5E shows as an up arrow (PROTOCOL.md §12 [V])
   if (!(ch in spec.font.glyphs)) return false;
   typeCell(textCell(ch));
   return true;
@@ -462,6 +581,60 @@ function leadInSpace(row, col, cell) {
     conceal: cell.conceal,
     underline: cell.underline,
   }));
+}
+
+// --- paste ----------------------------------------------------------------------------------
+
+// Ctrl/Cmd+V: the browser pastes only into something editable (Safari, especially), so the key
+// moves focus to a hidden textarea; its paste event carries the text, and focus comes back.
+let pasteTimer = null;
+let pasteArms = 0; // for the browser tests
+
+function armPaste() {
+  pasteArms++;
+  const sink = $("paste-sink");
+  sink.value = "";
+  sink.focus({ preventScroll: true });
+  clearTimeout(pasteTimer);
+  pasteTimer = setTimeout(() => {
+    if (document.activeElement === sink) focusPage();
+  }, PASTE_WAIT_MS);
+}
+
+function onPaste(event) {
+  const sink = $("paste-sink");
+  if (event.target !== sink && (isTextEntry(event.target) || !$("modal").hidden)) return;
+  event.preventDefault();
+  clearTimeout(pasteTimer);
+  focusPage();
+  const text = event.clipboardData ? event.clipboardData.getData("text/plain") : "";
+  if (!text) return;
+  if (state.tool !== "text" || !state.caret) {
+    toast("To paste text, choose the Text tool and click on the page first.");
+    return;
+  }
+  pasteText(text);
+}
+
+// Paste at the caret with the current attributes, as one undo step (paste.js does the rest).
+function pasteText(text) {
+  const { row, col } = state.caret;
+  const result = layoutPaste(spec, text, { row, col, wide: state.dw, tall: state.dh });
+  edit(() => {
+    for (const c of result.cells) {
+      if (c.box) {
+        // An unsupported character: a dotted box, the separated full block, in the current colours.
+        page.setCell(c.row, c.col, makeCell(spec, { ...mosaicCell(mosaicChar(spec, FULL_BLOCK)), underline: true }));
+        continue;
+      }
+      const written = page.setCell(c.row, c.col, textCell(c.ch));
+      if (written.mode === MODE_TEXT && written.ch !== " ") leadInSpace(c.row, c.col, written);
+    }
+  });
+  state.caret = { row: result.end.row, col: result.end.col, startCol: col };
+  draw();
+  const notice = pasteNotice(result);
+  if (notice) toast(notice, false, true);
 }
 
 function backspace(deleteForward) {
@@ -544,22 +717,26 @@ function locate(event) {
   return { row, col, mx, my };
 }
 
-function brushLine(from, to, on) {
-  // Bresenham between two mosaic pixels, so fast strokes leave no gaps.
-  let [x0, y0] = from;
-  const [x1, y1] = to;
-  const dx = Math.abs(x1 - x0);
-  const dy = -Math.abs(y1 - y0);
-  const sx = x0 < x1 ? 1 : -1;
-  const sy = y0 < y1 ? 1 : -1;
-  let err = dx + dy;
-  for (;;) {
-    page.setMosaicPixel(x0, y0, on, on ? state.fg : null, on ? state.bg : null, on ? state.blink : null);
-    if (x0 === x1 && y0 === y1) break;
-    const e2 = 2 * err;
-    if (e2 >= dy) { err += dy; x0 += sx; }
-    if (e2 <= dx) { err += dx; y0 += sy; }
+// The point a brush paints: a mosaic pixel [x, y] (80 x 72) for the Mosaic brush, a cell
+// [col, row] (40 x 24) for the Character brush.
+function brushPoint(at) {
+  return state.tool === "brush" ? [at.mx, at.my] : [at.col, at.row];
+}
+
+function paintPoint([x, y], on) {
+  if (state.tool === "brush") {
+    page.setMosaicPixel(x, y, on, on ? state.fg : null, on ? state.bg : null, on ? state.blink : null);
+  } else if (on) {
+    const written = page.setCell(y, x, brushCell());
+    if (written.mode === MODE_TEXT && written.ch !== " ") leadInSpace(y, x, written);
+  } else {
+    eraseCell(y, x, false);
   }
+}
+
+// Bresenham between two points, so fast strokes leave no gaps and Shift+click draws a line.
+function paintLine(from, to, on) {
+  for (const point of linePoints(from[0], from[1], to[0], to[1])) paintPoint(point, on);
 }
 
 function pointerDown(event) {
@@ -572,21 +749,45 @@ function pointerDown(event) {
     return;
   }
   if (state.tool === "eyedropper") {
-    pick(at.row, at.col);
+    pick(at.row, at.col, event.altKey);
     return;
   }
   event.preventDefault();
   $("canvas").setPointerCapture(event.pointerId);
   beginStroke();
+  if (BRUSHES.has(state.tool)) {
+    // One stroke, one undo step. Right button or Alt erases, for the whole stroke. With Shift,
+    // the click draws a line from the last point, and the drag keeps to one row or column.
+    stroke.on = !(event.button === 2 || event.altKey);
+    const here = brushPoint(at);
+    const last = state.lastPoint[state.tool];
+    if (event.shiftKey) {
+      stroke.anchor = here;
+      stroke.axis = null;
+      paintLine(last || here, here, stroke.on);
+    } else {
+      paintPoint(here, stroke.on);
+    }
+    stroke.last = here;
+    state.lastPoint[state.tool] = here;
+    draw();
+    return;
+  }
   strokeAt(at, event);
 }
 
 function strokeAt(at, event) {
-  if (state.tool === "brush") {
-    const on = !(event.button === 2 || event.buttons === 2 || event.altKey);
-    const here = [at.mx, at.my];
-    brushLine(stroke.last || here, here, on);
+  if (BRUSHES.has(state.tool)) {
+    let here = brushPoint(at);
+    if (stroke.anchor) {
+      // Shift+drag: the first movement decides the axis; the stroke then keeps to it.
+      stroke.axis = stroke.axis || chooseAxis(stroke.anchor, here);
+      here = lockToAxis(stroke.anchor, here, stroke.axis);
+    }
+    if (here[0] === stroke.last[0] && here[1] === stroke.last[1]) return;
+    paintLine(stroke.last, here, stroke.on);
     stroke.last = here;
+    state.lastPoint[state.tool] = here;
   } else if (state.tool === "eraser") {
     const key = `${at.row},${at.col}`;
     if (!stroke.cells.has(key)) {
@@ -600,6 +801,7 @@ function strokeAt(at, event) {
 function pointerMove(event) {
   const at = locate(event);
   state.hover = at;
+  state.shift = event.shiftKey;
   $("hover").textContent = at
     ? `row ${at.row}, column ${at.col}` + (state.tool === "brush" ? ` · pixel ${at.mx}, ${at.my}` : "")
     : "";
@@ -607,7 +809,9 @@ function pointerMove(event) {
   else draw();
 }
 
-function pick(row, col) {
+// Copy a cell's colours and attributes. With Alt, also take its character as the Character
+// brush, and switch to that tool.
+function pick(row, col, asBrush = false) {
   let cell = page.get(row, col);
   if (cell.mode === MODE_COVERED) {
     const [dr, dc] = anchorOffset(spec, cell.size);
@@ -616,16 +820,24 @@ function pick(row, col) {
   state.fg = cell.fg;
   state.bg = cell.bg;
   state.blink = cell.blink;
+  state.separated = cell.underline;
   if (cell.mode === MODE_MOSAIC) {
-    state.separated = cell.underline;
     state.mosaic = cell.ch;
   } else {
     state.inverse = cell.inverse;
     state.dh = !!(cell.size & spec.size.doubleHeight);
     state.dw = !!(cell.size & spec.size.doubleWidth);
   }
+  const colours = `${spec.colours[cell.fg].name} on ${spec.colours[cell.bg].name}`;
+  if (asBrush && cell.mode !== MODE_COVERED) {
+    state.brush = { ch: spec.aliases[cell.ch] ?? cell.ch, mode: cell.mode };
+    setTool("charbrush");
+    updatePanel();
+    toast(`Brush: ${brushName()}, ${colours}.`);
+    return;
+  }
   updatePanel();
-  toast(`Picked ${spec.colours[cell.fg].name} on ${spec.colours[cell.bg].name}.`);
+  toast(`Picked ${colours}.`);
 }
 
 // --- keyboard -------------------------------------------------------------------------------
@@ -663,7 +875,7 @@ function keyForPage(target) {
   } catch {
     keyboardFocus = false;
   }
-  return !keyboardFocus && state.tool === "text" && !!state.caret;
+  return !keyboardFocus && ((state.tool === "text" && !!state.caret) || state.tool === "charbrush");
 }
 
 function keyDown(event) {
@@ -671,6 +883,10 @@ function keyDown(event) {
   const typing = !keyForPage(target);
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key;
+  if (key === "Shift" && !state.shift) {
+    state.shift = true; // show the Shift+click line
+    draw();
+  }
   if (mod && !event.altKey) {
     const lower = key.toLowerCase();
     if (lower === "z" && !isTextEntry(target)) {
@@ -683,11 +899,18 @@ function keyDown(event) {
     } else if (lower === "s") {
       event.preventDefault();
       save();
+    } else if (lower === "v" && !isTextEntry(target) && $("modal").hidden) {
+      armPaste(); // not prevented: the browser pastes into the hidden textarea (onPaste)
     }
     return;
   }
   if (typing || !$("modal").hidden) return;
   if (target !== $("canvas-wrap")) focusPage(); // the key-up then reaches the page, not the control
+  if (state.tool === "charbrush" && key.length === 1) {
+    setBrush(key, MODE_TEXT); // a key chooses the brush character (Option+key on a Mac too)
+    event.preventDefault();
+    return;
+  }
   if (state.tool !== "text" || !state.caret) {
     if (key.startsWith("Arrow") && state.tool === "text") {
       moveCaret(0, 0);
@@ -1199,13 +1422,14 @@ function ask(title, html, withCancel = true) {
 }
 
 let toastTimer = null;
-function toast(message, isError = false) {
+// A message at the bottom. Errors, and notices worth reading (`long`), stay up longer.
+function toast(message, isError = false, long = false) {
   const box = $("toast");
   box.textContent = message;
   box.classList.toggle("error", isError);
   box.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { box.hidden = true; }, isError ? 6000 : 2500);
+  toastTimer = setTimeout(() => { box.hidden = true; }, isError || long ? 6000 : 2500);
 }
 
 // --- wiring ---------------------------------------------------------------------------------
@@ -1225,6 +1449,14 @@ function bindUi() {
   canvas.addEventListener("pointerleave", () => { state.hover = null; $("hover").textContent = ""; draw(); });
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   document.addEventListener("keydown", keyDown);
+  document.addEventListener("keyup", (event) => {
+    if (event.key === "Shift" && state.shift) {
+      state.shift = false;
+      draw();
+    }
+  });
+  window.addEventListener("blur", () => { state.shift = false; });
+  document.addEventListener("paste", onPaste);
   document.addEventListener("click", returnFocusAfterClick);
   document.addEventListener("change", (event) => {
     if (event.target.tagName === "SELECT") focusPage();
@@ -1274,8 +1506,12 @@ function bindUi() {
     pollStatus();
   });
   $("btn-testcard").addEventListener("click", async () => {
-    await sendToEmulator({ testcard: true });
-    await sendToMinitel({ testcard: true }, "the test card");
+    await sendToEmulator({ testcard: 1 });
+    await sendToMinitel({ testcard: 1 }, "the test card");
+  });
+  $("btn-testcard2").addEventListener("click", async () => {
+    await sendToEmulator({ testcard: 2 });
+    await sendToMinitel({ testcard: 2 }, "test card 2");
   });
   $("vm-close").addEventListener("click", () => { $("vm").hidden = true; });
   $("vm-scale").addEventListener("change", (e) => {

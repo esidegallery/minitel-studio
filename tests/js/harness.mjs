@@ -1,6 +1,7 @@
 // Runs the designer's JavaScript under node for tests/test_designer_js.py.
 // Usage: node harness.mjs <static/js dir> <job.json> <out file>
-// A job is {"spec": ..., "renders": [...], "edits": [...]}; see the Python test for the shapes.
+// A job is {"spec": ..., "renders": [...], "edits": [...], "cells": [...], "calls": [...]}; see
+// the Python test for the shapes.
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
@@ -48,5 +49,14 @@ for (const e of job.edits) {
     }
   }
   out.edits.push(page.toDict().layers);
+}
+
+// Calls of exported functions: {module: "paste.js", fn: "layoutPaste", args: [...]}. An
+// argument "$spec" is replaced by the spec.
+out.calls = [];
+for (const call of job.calls || []) {
+  const mod = await import(pathToFileURL(join(jsDir, call.module)).href);
+  const args = call.args.map((a) => (a === "$spec" ? spec : a));
+  out.calls.push(mod[call.fn](...args));
 }
 writeFileSync(outPath, JSON.stringify(out));

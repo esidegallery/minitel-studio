@@ -21,6 +21,9 @@ from pathlib import Path
 
 import aiohttp
 
+# Modifier bits of CDP's Input events.
+ALT, CTRL, META, SHIFT = 1, 2, 4, 8
+
 CANDIDATES = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -135,9 +138,10 @@ class Cdp:
         print(f"wrote {path}")
 
     async def mouse(self, kind: str, x: float, y: float, button: str = "left",
-                    buttons: int = 1) -> None:
+                    buttons: int = 1, modifiers: int = 0) -> None:
+        """``modifiers``: a sum of ALT, CTRL, META and SHIFT (CDP's bits)."""
         await self.send("Input.dispatchMouseEvent", type=kind, x=x, y=y, button=button,
-                        buttons=buttons, clickCount=1)
+                        buttons=buttons, clickCount=1, modifiers=modifiers)
 
     async def drag(self, x0: float, y0: float, x1: float, y1: float, steps: int = 10) -> None:
         await self.mouse("mousePressed", x0, y0)
@@ -145,11 +149,13 @@ class Cdp:
             await self.mouse("mouseMoved", x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps)
         await self.mouse("mouseReleased", x1, y1)
 
-    async def key(self, key: str) -> None:
+    async def key(self, key: str, modifiers: int = 0, phases: tuple[str, ...] = ("keyDown", "keyUp")) -> None:
         """Press and release one key, as a real keyboard would: with its key code, so that the
-        browser's own actions (Space ticks a focused checkbox, Enter clicks a button) happen."""
+        browser's own actions (Space ticks a focused checkbox, Enter clicks a button) happen.
+        ``phases=("keyDown",)`` holds a key (such as "Shift") down until a later ("keyUp",)."""
         named = {"Enter": (13, "Enter", "\r"), "Backspace": (8, "Backspace", ""),
-                 " ": (32, "Space", " "), "Escape": (27, "Escape", ""), "Tab": (9, "Tab", "")}
+                 " ": (32, "Space", " "), "Escape": (27, "Escape", ""), "Tab": (9, "Tab", ""),
+                 "Shift": (16, "ShiftLeft", "")}
         if key in named:
             vk, code, text = named[key]
         elif len(key) == 1 and key.isascii() and key.isalnum():
@@ -157,10 +163,12 @@ class Cdp:
             code, text = (f"Digit{key}" if key.isdigit() else f"Key{key.upper()}"), key
         else:
             vk, code, text = 0, "", key if len(key) == 1 else ""
-        for kind in ("keyDown", "keyUp"):
+        if modifiers & (CTRL | META):
+            text = ""  # a shortcut types nothing
+        for kind in phases:
             await self.send("Input.dispatchKeyEvent", type=kind, key=key, code=code,
                             text=text if kind == "keyDown" else "", windowsVirtualKeyCode=vk,
-                            nativeVirtualKeyCode=vk)
+                            nativeVirtualKeyCode=vk, modifiers=modifiers)
 
     async def click(self, selector: str) -> None:
         """A real mouse click in the middle of the element (unlike element.click() in JS, this

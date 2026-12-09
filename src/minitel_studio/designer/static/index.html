@@ -27,14 +27,16 @@
     <button id="btn-minitel" class="primary" title="Send this page to the real Minitel through the USB sound card">Send to Minitel</button>
     <button id="btn-hangup" title="Stop the carrier: the Minitel goes back to F">Hang up</button>
     <button id="btn-testcard" title="Send the test card to the Minitel and the Virtual Minitel">Send test card</button>
+    <button id="btn-testcard2" title="Send test card 2 (punctuation, big G2, DEL, column 40, double size, the reset after US) to the Minitel and the Virtual Minitel">Test card 2</button>
   </header>
 
   <main>
     <nav class="tools" id="tools" aria-label="Tools">
       <button data-tool="text" title="Text: click to place the caret, then type"><b>T</b><span>Text</span></button>
-      <button data-tool="brush" title="Mosaic brush: left button draws, right button or Alt erases"><b>▚</b><span>Mosaic brush</span></button>
+      <button data-tool="brush" title="Mosaic brush: left button draws, right button or Alt erases; Shift draws lines"><b>▚</b><span>Mosaic brush</span></button>
+      <button data-tool="charbrush" title="Character brush: paints whole cells with one character; Shift draws lines"><b>▦</b><span>Character brush</span></button>
       <button data-tool="eraser" title="Eraser: click or drag to clear cells"><b>⌫</b><span>Eraser</span></button>
-      <button data-tool="eyedropper" title="Eyedropper: click a cell to copy its colours and attributes"><b>◉</b><span>Eyedropper</span></button>
+      <button data-tool="eyedropper" title="Eyedropper: click a cell to copy its colours and attributes; Alt+click also takes its character as the Character brush"><b>◉</b><span>Eyedropper</span></button>
       <hr>
       <button id="btn-undo" title="Undo (Ctrl/Cmd+Z)"><b>↶</b><span>Undo</span></button>
       <button id="btn-redo" title="Redo (Ctrl/Cmd+Shift+Z or Ctrl+Y)"><b>↷</b><span>Redo</span></button>
@@ -61,6 +63,16 @@
     </section>
 
     <aside class="side">
+      <section id="brush-panel" class="brush-panel" hidden>
+        <h3>Character brush</h3>
+        <div class="brush-row">
+          <canvas id="brush-tile" aria-label="The brush character"></canvas>
+          <span id="brush-name"></span>
+        </div>
+        <p class="note">Type a key or click a tile below to choose the character.
+          Alt+click with the Eyedropper takes one from the page.
+          <b>Single size only:</b> double height and double width do not apply.</p>
+      </section>
       <h3>Foreground</h3>
       <div class="swatches" id="fg-swatches"></div>
       <h3>Background</h3>
@@ -71,11 +83,11 @@
         <label><input type="checkbox" id="attr-inverse"> Inverse</label>
         <label><input type="checkbox" id="attr-dh"> Double height</label>
         <label><input type="checkbox" id="attr-dw"> Double width</label>
-        <label title="Mosaics with gaps between their blocks"><input type="checkbox" id="attr-separated"> Separated mosaics</label>
+        <label title="Lining: underlined text (it starts at a space), and mosaics with gaps between their blocks"><input type="checkbox" id="attr-separated"> Lining (underline / separated)</label>
       </div>
-      <h3>Mosaics <small>click to type at the caret</small></h3>
+      <h3>Mosaics <small class="palette-action">click to type at the caret</small></h3>
       <div class="glyphs" id="mosaics"></div>
-      <h3>Characters <small>click to type at the caret</small></h3>
+      <h3>Characters <small class="palette-action">click to type at the caret</small></h3>
       <div class="glyphs" id="chars"></div>
     </aside>
   </main>
@@ -108,6 +120,7 @@
   </div>
 
   <div id="toast" class="toast" hidden></div>
+  <textarea id="paste-sink" class="paste-sink" aria-hidden="true" tabindex="-1"></textarea>
 
   <footer class="status">
     <span id="st-size">–</span>

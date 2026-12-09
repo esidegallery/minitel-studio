@@ -549,3 +549,113 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   card plugged in later is invisible until the library restarts. These two functions are private
   but have been stable for years and are the usual way to do this with sounddevice; the call is
   isolated in one function and guarded, so a future change would only bring back the restart.
+
+## 2026-12-09: Blink is 1 s shown, 1 s hidden
+- **Decision:** `BLINK_SHOWN_S = BLINK_HIDDEN_S = 1.0` (was 0.5 each). The editor, the Virtual
+  Minitel and the browser test all read it from `codes.py` through `/api/spec`.
+- **Why:** measured on Tim's Minitel (HARDWARE.md 2026-12-08, PROTOCOL.md §9 [V]). The old value
+  was a guess.
+
+## 2026-12-09: 0x5E is "↑" in our cells; "^" is only an alias for it
+- **Decision:** the Unicode character for G0 0x5E is U+2191 ↑ (`G0_DISPLAY` in `codes.py`). The
+  emulator stores ↑ for 0x5E, `decode_text` returns ↑, and both ↑ and ^ encode to 0x5E. A typed
+  or pasted `^`, `Page.set_text("^")` and a page file holding `^` all become ↑. The font draws the
+  arrow for both characters.
+- **Options considered:** keep "^" in cells and only draw it as an arrow. Then the page, its
+  JSON and every text export would say "^" while the Minitel shows an arrow, and searching a page
+  for "↑" would fail.
+- **Why:** the Minitel shows an up arrow there (PROTOCOL.md §12 [V]). The cell should hold what
+  the screen shows, as it does for every other character; the alias keeps the key that produces
+  it (Shift+6 on most keyboards) working.
+
+## 2026-12-09: Device profiles, starting with `m1-telic`
+- **Decision:** `videotex/profiles.py` has a `DeviceProfile`: a name, the characters the model
+  lacks, and what it shows for them. `m1-telic` (Tim's Minitel 1) lacks § (SS2 27) and ß (SS2 7B)
+  and shows `_`. It is the default for `emulate`, `Interpreter` and `compile_page`. The compiler
+  warns for each such cell; the editor dims those palette tiles with a tooltip but still lets
+  them be used; Paste replaces ß with "ss". œ stays supported. The device facts themselves
+  (`M1_TELIC_MISSING_G2`, `MISSING_G2_SHOWN_AS`) live in `codes.py`.
+- **Options considered:** remove § and ß from the G2 table (wrong for a Minitel 1B, and pages
+  would fail to load); a per-character flag in `G2_SYMBOLS` (mixes STUM1B facts with one
+  device's gaps).
+- **Why:** STUM1B describes the 1B, and an early Minitel 1 has gaps. Naming the device keeps the
+  standard table intact and makes room for the friend's or another Minitel later. The random
+  round-trip test runs with a test profile that has no gaps, so § and ß are still covered.
+
+## 2026-12-09: Underline on pixel row 8 of the cell
+- **Decision:** lining is drawn on row 8 of the 10-row cell (`UNDERLINE_ROW`), one row below the
+  letters' baseline, leaving row 9 dark. It was on row 9.
+- **Why:** in the device photo the underline sits just under the letters with a dark gap below it.
+  On row 9 ours touched the next text row and, at the editor's zoom, read as part of that row's
+  background, so it was hard to see. Descenders (g, p, q, y) cross the line, as on a typewriter.
+
+## 2026-12-09: Test card 2 is a second button, and `mts demo --card 2`
+- **Decision:** a **Test card 2** button sits next to Send test card and sends
+  `{"testcard": 2}` (the first button now sends `1`; `true` still means card 1). Card 2 asks the
+  open questions in one photo: the ASCII punctuation in double height with each name, the G2
+  symbols in double size, a zone over a row change, DEL, double width at column 40, writing over
+  a double-size character, the reset after US, and lining over spaces. `mts demo --card 2`
+  renders it, and `docs/screenshots/testcard2.png` is the emulator's answer.
+- **Options considered:** a dropdown beside Send test card (one more click for the friend, and a
+  select is easy to miss).
+- **Why:** the friend follows MAC-SETUP.md word by word, and "click Test card 2" is the simplest
+  instruction. Every line names what it expects, so the photo can be read without the source.
+
+
+## 2026-12-09: Paste: convert, then wrap; a hidden textarea receives Ctrl/Cmd+V
+- **Decision:** `js/paste.js` converts pasted text character by character (as the reader sees
+  characters: `Intl.Segmenter` graphemes, so an emoji with a skin tone is one box): kept if this
+  Minitel has it (`^` becomes ↑); else a fixed substitution (quotes, dashes, ellipsis, odd spaces,
+  æ, «», €, and ß/œ only when the profile lacks them); else the accented letter without its
+  accent (Unicode decomposition); else a dotted box, the separated full block. Then it wraps
+  greedily at spaces back to the caret's column; a word longer than the row is split; spaces at a
+  wrap are dropped rather than written; tabs go to the next multiple of 4 columns. What goes past
+  row 24 is counted and dropped. The editor applies it as one undo step and shows one notice.
+  Ctrl/Cmd+V first moves focus to an invisible `<textarea>`, where the browser's paste lands;
+  focus then returns to the page.
+- **Options considered:** `navigator.clipboard.readText()` (asks for a permission in Chrome and
+  shows a confirmation bubble in Safari on every paste); making the canvas `contenteditable`
+  (brings a text cursor, spell-check and IME behaviour we would have to fight).
+- **Why:** Safari only fires `paste` into something editable, so without the textarea ⌘V would do
+  nothing for the Mac user. Dropping spaces at a wrap keeps a paste from blanking cells at the end
+  of rows it wraps from. The layout is a pure function, so node tests cover it without a browser.
+
+## 2026-12-09: The Character brush, and one "Lining" toggle for text and mosaics
+- **Decision:** a Character brush paints whole cells with one character (default: the full
+  block). A key, a palette tile, or Alt+click with the Eyedropper chooses it; a character this
+  Minitel lacks is accepted with a warning (see "Unsupported characters" below). It paints single-size cells only (the double-size toggles are greyed
+  while it is active, and its panel says so). The attribute toggle "Separated mosaics" becomes
+  **"Lining (underline / separated)"**: it separates mosaics, as before, and now also underlines
+  text, in the Text tool too.
+- **Options considered:** a separate "Underline" checkbox for text.
+- **Why:** the brief asks for "separated for mosaics, lining for text". These are one Videotex
+  attribute (ESC 5A, PROTOCOL.md §10), the page format stores them in one flag, and before this the
+  editor had no way to underline text at all. Text cells keep the zone rule: the space before the
+  text takes the lining, as it takes the background.
+
+## 2026-12-09: Shift lines for both brushes
+- **Decision:** each brush remembers the last point it painted (a mosaic pixel, or a cell).
+  Shift+click paints a Bresenham line from there to the click (`js/lines.js`), and a blue preview
+  shows it while Shift is held. Shift+drag keeps the stroke on the row or column of its first
+  movement (a tie is horizontal). Right button or Alt erases along the line. A line, or a whole
+  drag with its line, is one undo step. The same Bresenham fills the gaps between mouse samples
+  in an ordinary drag.
+- **Why:** the usual behaviour of drawing programs (Photoshop, GIMP, Aseprite), at the resolution
+  each brush actually paints.
+
+## 2026-12-09: Unsupported characters: allowed with a warning, except in paste
+- **Decision:** a character the device profile lacks (§ and ß on `m1-telic`) can be typed, chosen
+  for the Character brush (by key or from its dimmed palette tile), or picked with the Eyedropper.
+  Each time, the same message says what the Minitel shows instead ("ß is not on this Minitel
+  (m1-telic): it shows as _"), and the compiler warns for every such cell. **Paste is the one
+  exception:** it substitutes them (ß → ss), because pasted text is usually prose that was not
+  written for the Minitel. The Character brush used to refuse them (reviewer, PR #5).
+- **Options considered:** refuse them everywhere (blocks a page meant for a Minitel 1B, or one
+  where `_` is acceptable); substitute when typing too (typing "ß" and getting "ss" surprises).
+- **Why:** one rule for every tool that places a chosen character: the author decides, and is
+  told. Pasting is not a choice of character, so there the editor converts.
+
+## 2026-12-09: Greyscale stays on by default
+- **Decision:** the editor's **Greyscale** view stays ticked when it opens. No change.
+- **Why:** most Minitels in circulation, Tim's included, have monochrome screens, so the grey view
+  is what a page will look like. Colour is one click away for a colour Minitel.

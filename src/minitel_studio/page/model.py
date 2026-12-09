@@ -11,7 +11,7 @@ from typing import Any
 
 from minitel_studio.emulator.cell import BLANK, MODE_MOSAIC, MODE_TEXT, Cell, fit_size, place
 from minitel_studio.emulator.screen import Screen
-from minitel_studio.videotex.charsets import mosaic_bits, mosaic_code
+from minitel_studio.videotex.charsets import mosaic_bits, mosaic_code, normalize_char
 from minitel_studio.videotex.codes import (
     COLS,
     FIRST_COL,
@@ -94,7 +94,8 @@ class Page:
         for ch in text:
             if col > LAST_COL:
                 break
-            written = self.set_cell(row, col, Cell(ch, MODE_TEXT, **attrs))
+            # "^" becomes "↑", the character 0x5E shows (PROTOCOL.md §12 [V]).
+            written = self.set_cell(row, col, Cell(normalize_char(ch), MODE_TEXT, **attrs))
             col += 2 if written.size & Size.DOUBLE_WIDTH else 1
         return col
 
