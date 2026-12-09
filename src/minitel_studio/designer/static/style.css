@@ -81,6 +81,12 @@ main { flex: 1; display: flex; min-height: 0; }
 .glyph canvas { display: block; }
 .glyph.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .glyph.unsupported { opacity: 0.35; border-style: dashed; }
+.brush-panel .brush-row { display: flex; align-items: center; gap: 10px; }
+.brush-panel canvas { background: #000; border: 1px solid var(--accent); image-rendering: pixelated; }
+.brush-panel .note { font-size: 12px; opacity: 0.8; margin: 6px 0 0; }
+.toggles label:has(input:disabled) { opacity: 0.45; }
+/* Ctrl/Cmd+V lands here for a moment (editor.js, armPaste): editable, but out of sight. */
+.paste-sink { position: fixed; left: -1000px; top: 0; width: 1px; height: 1px; opacity: 0; }
 
 .vm {
   position: fixed; left: 0; top: 0; z-index: 5;

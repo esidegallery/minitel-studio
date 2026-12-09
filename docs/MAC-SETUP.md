@@ -62,6 +62,11 @@ looks for it every time, and never plays through the Mac's own speakers.
 
 - Draw with the **Mosaic brush** (left button draws, right button or Alt erases), or pick the
   **Text** tool, click on the page and type. Choose colours on the right.
+- With the Text tool you can also **paste** text (⌘V). It wraps to fit, and characters the
+  Minitel does not have are changed (€ becomes EUR) or shown as a dotted box.
+- The **Character brush** paints whole squares with one character: type a key or click a
+  character on the right to choose it.
+- With either brush, hold **Shift** and click to draw a straight line from the last point.
 - **Send to emulator** shows the page on the Virtual Minitel, at the Minitel's real speed.
 - **Send to Minitel** sends it to the real one. The first time, the same box appears
   (OK, then Connexion/Fin). While the Minitel still shows C, more pages go straight through.

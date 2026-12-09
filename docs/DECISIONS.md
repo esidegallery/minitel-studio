@@ -600,3 +600,45 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   select is easy to miss).
 - **Why:** the friend follows MAC-SETUP.md word by word, and "click Test card 2" is the simplest
   instruction. Every line names what it expects, so the photo can be read without the source.
+
+
+## 2026-12-09: Paste: convert, then wrap; a hidden textarea receives Ctrl/Cmd+V
+- **Decision:** `js/paste.js` converts pasted text character by character (as the reader sees
+  characters: `Intl.Segmenter` graphemes, so an emoji with a skin tone is one box): kept if this
+  Minitel has it (`^` becomes ↑); else a fixed substitution (quotes, dashes, ellipsis, odd spaces,
+  æ, «», €, and ß/œ only when the profile lacks them); else the accented letter without its
+  accent (Unicode decomposition); else a dotted box, the separated full block. Then it wraps
+  greedily at spaces back to the caret's column; a word longer than the row is split; spaces at a
+  wrap are dropped rather than written; tabs go to the next multiple of 4 columns. What goes past
+  row 24 is counted and dropped. The editor applies it as one undo step and shows one notice.
+  Ctrl/Cmd+V first moves focus to an invisible `<textarea>`, where the browser's paste lands;
+  focus then returns to the page.
+- **Options considered:** `navigator.clipboard.readText()` (asks for a permission in Chrome and
+  shows a confirmation bubble in Safari on every paste); making the canvas `contenteditable`
+  (brings a text cursor, spell-check and IME behaviour we would have to fight).
+- **Why:** Safari only fires `paste` into something editable, so without the textarea ⌘V would do
+  nothing for the Mac user. Dropping spaces at a wrap keeps a paste from blanking cells at the end
+  of rows it wraps from. The layout is a pure function, so node tests cover it without a browser.
+
+## 2026-12-09: The Character brush, and one "Lining" toggle for text and mosaics
+- **Decision:** a Character brush paints whole cells with one character (default: the full
+  block). A key, a palette tile, or Alt+click with the Eyedropper chooses it; characters this
+  Minitel lacks are refused. It paints single-size cells only (the double-size toggles are greyed
+  while it is active, and its panel says so). The attribute toggle "Separated mosaics" becomes
+  **"Lining (underline / separated)"**: it separates mosaics, as before, and now also underlines
+  text, in the Text tool too.
+- **Options considered:** a separate "Underline" checkbox for text.
+- **Why:** the brief asks for "separated for mosaics, lining for text". These are one Videotex
+  attribute (ESC 5A, PROTOCOL.md §10), the page format stores them in one flag, and before this the
+  editor had no way to underline text at all. Text cells keep the zone rule: the space before the
+  text takes the lining, as it takes the background.
+
+## 2026-12-09: Shift lines for both brushes
+- **Decision:** each brush remembers the last point it painted (a mosaic pixel, or a cell).
+  Shift+click paints a Bresenham line from there to the click (`js/lines.js`), and a blue preview
+  shows it while Shift is held. Shift+drag keeps the stroke on the row or column of its first
+  movement (a tie is horizontal). Right button or Alt erases along the line. A line, or a whole
+  drag with its line, is one undo step. The same Bresenham fills the gaps between mouse samples
+  in an ordinary drag.
+- **Why:** the usual behaviour of drawing programs (Photoshop, GIMP, Aseprite), at the resolution
+  each brush actually paints.

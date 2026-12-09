@@ -7,12 +7,15 @@ headless browser through the DevTools protocol (``tools/cdp.py``), takes a scree
 appears, then: loads the example page, types with the text tool, draws with the mosaic brush,
 undoes and redoes, sends the page to the Virtual Minitel and waits for it to arrive, and opens the
 "Send to Minitel" dialog and its countdown, with the server's /api/minitel/* routes stood in for
-(``cdp.MINITEL_STUB``), so no sound is played and no sound card is needed. It reports any
-JavaScript error or console message. A development tool; not used by the app.
+(``cdp.MINITEL_STUB``), so no sound is played and no sound card is needed. Last, on a new page:
+a Character-brush frame and diagonal drawn with Shift+click, a Mosaic-brush Shift line, and a
+paragraph pasted with the Text tool. It reports any JavaScript error or console message. A
+development tool; not used by the app.
 """
 
 import argparse
 import asyncio
+import json
 import shutil
 import sys
 import tempfile
@@ -34,6 +37,64 @@ async def click_cell(page: cdp.Cdp, row: int, col: int) -> None:
     x, y = await cell_xy(page, row, col)
     await page.mouse("mousePressed", x, y)
     await page.mouse("mouseReleased", x, y)
+
+
+async def click_at(page: cdp.Cdp, xy: tuple[float, float], modifiers: int = 0) -> None:
+    await page.mouse("mouseMoved", *xy, buttons=0, modifiers=modifiers)
+    await page.mouse("mousePressed", *xy, modifiers=modifiers)
+    await page.mouse("mouseReleased", *xy, buttons=0, modifiers=modifiers)
+
+
+async def pixel_xy(page: cdp.Cdp, x: int, y: int) -> tuple[float, float]:
+    """Screen coordinates of mosaic pixel (x, y) of the 80 x 72 grid."""
+    r = await page.rect("#canvas")
+    scale = r["width"] / 320
+    top = (0, 3, 7)[y % 3] + 1
+    return r["x"] + (x * 4 + 2) * scale, r["y"] + (10 + (y // 3) * 10 + top) * scale
+
+
+PARAGRAPH = ("Pasted with Ctrl+V and wrapped at word boundaries: “curly quotes” — a café, "
+             "a naïve piña colada at 5€… and an emoji 😀 the Minitel cannot show.")
+
+
+async def paste_and_brush(page: cdp.Cdp, out: Path) -> None:
+    await page.js("window.confirm = () => true")
+    await page.js("document.getElementById('btn-new').click()")
+    await page.wait_for("document.getElementById('page-name').value === 'untitled'")
+
+    # Character brush: a cyan frame of full blocks, each side one Shift+click from the last.
+    await page.js("document.querySelector('[data-tool=charbrush]').click()")
+    await swatch(page, "fg", 6)
+    corners = [(10, 2), (10, 39), (23, 39), (23, 2), (10, 2)]
+    await click_at(page, await cell_xy(page, *corners[0]))
+    for corner in corners[1:]:
+        await click_at(page, await cell_xy(page, *corner), modifiers=cdp.SHIFT)
+    # Then "#" in yellow, a diagonal by Shift+click.
+    await page.key("#")
+    await swatch(page, "fg", 3)
+    await click_at(page, await cell_xy(page, 12, 5))
+    await click_at(page, await cell_xy(page, 21, 36), modifiers=cdp.SHIFT)
+
+    # Mosaic brush: a magenta line by Shift+click, at the 80 x 72 pixel resolution.
+    await page.js("document.querySelector('[data-tool=brush]').click()")
+    await swatch(page, "fg", 5)
+    await click_at(page, await pixel_xy(page, 10, 64))
+    await click_at(page, await pixel_xy(page, 68, 32), modifiers=cdp.SHIFT)
+
+    # Text tool: paste a paragraph at row 2, column 2, in white.
+    await page.js("document.querySelector('[data-tool=text]').click()")
+    await swatch(page, "fg", 7)
+    await click_cell(page, 2, 2)
+    await page.key("v", modifiers=cdp.CTRL)
+    await page.js("""((text) => {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', text);
+      document.getElementById('paste-sink').dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    })(%s)""" % json.dumps(PARAGRAPH))
+    await asyncio.sleep(0.8)  # the debounced compile
+    print("paste notice:", await page.js("document.getElementById('toast').textContent"))
+    await page.screenshot(out / "designer_paste_brush.png")
 
 
 async def swatch(page: cdp.Cdp, which: str, code: int) -> None:
@@ -111,6 +172,8 @@ async def run(browser: str, url: str, out: Path) -> int:
         await page.js("document.getElementById('modal-cancel').click()")
         await page.wait_for("calls.at(-1) === 'hangup'")
         print("Requests to the Minitel routes:", await page.js("calls"))
+        await page.js("document.getElementById('vm-close').click()")
+        await paste_and_brush(page, out)
         await asyncio.sleep(0.2)
         if page.messages:
             print("Browser messages:")

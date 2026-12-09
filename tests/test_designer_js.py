@@ -47,12 +47,13 @@ NODE = _node()
 pytestmark = pytest.mark.skipif(NODE is None, reason=f"needs node {MIN_NODE}+ on PATH")
 
 
-def run_js(tmp_path: Path, renders: list[dict], edits: list[dict], cells: list[dict] = ()) -> dict:
+def run_js(tmp_path: Path, renders: list[dict], edits: list[dict], cells: list[dict] = (),
+           calls: list[dict] = ()) -> dict:
     job = tmp_path / "job.json"
     out = tmp_path / "out.json"
     job.write_text(
         json.dumps({"spec": editor_spec("test"), "renders": renders, "edits": edits,
-                    "cells": list(cells)}),
+                    "cells": list(cells), "calls": list(calls)}),
         encoding="utf-8",
     )
     result = subprocess.run(
@@ -169,3 +170,128 @@ def test_palette_tiles_draw_the_cell(tmp_path: Path) -> None:
     assert full_block == b"\xff" * len(full_block)  # every pixel white
     letter = base64.b64decode(got["cells"][3]["rgb"])
     assert b"\xff\xff\xff" in letter and b"\x00\x00\x00" in letter
+
+
+# --- lines.js: the brushes' straight lines ------------------------------------------------------
+
+
+def bresenham(x0: int, y0: int, x1: int, y1: int) -> list[list[int]]:
+    """The reference line: every point, both ends included (the classic integer algorithm)."""
+    points = []
+    dx, dy = abs(x1 - x0), -abs(y1 - y0)
+    sx, sy = (1 if x0 < x1 else -1), (1 if y0 < y1 else -1)
+    err = dx + dy
+    while True:
+        points.append([x0, y0])
+        if (x0, y0) == (x1, y1):
+            return points
+        e2 = 2 * err
+        if e2 >= dy:
+            err += dy
+            x0 += sx
+        if e2 <= dx:
+            err += dx
+            y0 += sy
+
+
+def test_line_points_at_both_resolutions(tmp_path: Path) -> None:
+    """Shift+click lines: mosaic pixels (80 x 72) and cells (40 x 24, columns 1-40, rows 1-24)."""
+    rng = random.Random(7)
+    lines = [(0, 0, 79, 71), (79, 0, 0, 71), (5, 5, 5, 5), (3, 60, 70, 2), (10, 4, 30, 4)]
+    lines += [(rng.randrange(80), rng.randrange(72), rng.randrange(80), rng.randrange(72)) for _ in range(40)]
+    lines += [(1, 1, 40, 24), (40, 3, 2, 20), (7, 12, 7, 1)]
+    lines += [(rng.randint(1, 40), rng.randint(1, 24), rng.randint(1, 40), rng.randint(1, 24)) for _ in range(40)]
+    got = run_js(tmp_path, [], [], calls=[{"module": "lines.js", "fn": "linePoints", "args": list(l)}
+                                          for l in lines])["calls"]
+    for (x0, y0, x1, y1), points in zip(lines, got, strict=True):
+        assert points == bresenham(x0, y0, x1, y1)
+        assert points[0] == [x0, y0] and points[-1] == [x1, y1]
+        assert len(points) == max(abs(x1 - x0), abs(y1 - y0)) + 1  # no gaps, no repeats
+        assert all(max(abs(a[0] - b[0]), abs(a[1] - b[1])) == 1 for a, b in zip(points, points[1:]))
+
+
+def test_shift_drag_axis(tmp_path: Path) -> None:
+    calls = [
+        {"module": "lines.js", "fn": "chooseAxis", "args": [[10, 10], [10, 10]]},
+        {"module": "lines.js", "fn": "chooseAxis", "args": [[10, 10], [13, 11]]},
+        {"module": "lines.js", "fn": "chooseAxis", "args": [[10, 10], [9, 14]]},
+        {"module": "lines.js", "fn": "chooseAxis", "args": [[10, 10], [12, 12]]},
+        {"module": "lines.js", "fn": "lockToAxis", "args": [[10, 10], [30, 25], "h"]},
+        {"module": "lines.js", "fn": "lockToAxis", "args": [[10, 10], [30, 25], "v"]},
+    ]
+    got = run_js(tmp_path, [], [], calls=calls)["calls"]
+    assert got == [None, "h", "v", "h", [30, 10], [10, 25]]
+
+
+# --- paste.js: converting and laying out pasted text --------------------------------------------
+
+
+def paste(tmp_path: Path, texts: list[str], row: int = 2, col: int = 1, **opts) -> list[dict]:
+    calls = [{"module": "paste.js", "fn": "layoutPaste",
+              "args": ["$spec", t, {"row": row, "col": col, **opts}]} for t in texts]
+    return run_js(tmp_path, [], [], calls=calls)["calls"]
+
+
+def rows_of(result: dict) -> dict[int, str]:
+    """The pasted text cells by row, with "#" for a dotted box and "." for a gap."""
+    rows: dict[int, dict[int, str]] = {}
+    for c in result["cells"]:
+        rows.setdefault(c["row"], {})[c["col"]] = "#" if c.get("box") else c["ch"]
+    return {r: "".join(cols.get(c, ".") for c in range(min(cols), max(cols) + 1))
+            for r, cols in rows.items()}
+
+
+def test_paste_substitutions_and_unsupported(tmp_path: Path) -> None:
+    got = paste(tmp_path, ["“Ça coûte 5€ — ñ”", "ok 👍🏽 ok", "a^b", "ß and œ", "x\u00a0y…z", "æ «q» ‘s’"])
+    assert rows_of(got[0]) == {2: '"Ça coûte 5EUR - n"'}
+    assert (got[0]["replaced"], got[0]["unsupported"]) == (5, 0)  # “ € — ñ ”
+    assert rows_of(got[1]) == {2: "ok # ok"}  # one emoji (with its skin tone) is one box
+    assert (got[1]["replaced"], got[1]["unsupported"]) == (0, 1)
+    assert rows_of(got[2]) == {2: "a↑b"}  # 0x5E shows as ↑ (PROTOCOL.md §12 [V])
+    assert rows_of(got[3]) == {2: "ss and œ"}  # m1-telic lacks ß but has œ
+    assert rows_of(got[4]) == {2: "x y...z"}
+    assert rows_of(got[5]) == {2: 'ae "q" \'s\''}
+
+
+def test_paste_wraps_at_words_from_the_caret_column(tmp_path: Path) -> None:
+    words = "the quick brown fox jumps over the lazy dog " * 2
+    got = paste(tmp_path, [words.strip()], row=3, col=21)[0]  # 20 columns: 21-40
+    rows = rows_of(got)
+    assert rows == {3: "the quick brown fox", 4: "jumps over the lazy", 5: "dog the quick brown",
+                    6: "fox jumps over the", 7: "lazy dog"}
+    assert all(c["col"] >= 21 for c in got["cells"])
+    assert got["end"] == {"row": 7, "col": 29} and got["dropped"] == 0
+
+
+def test_paste_splits_long_words_and_keeps_line_breaks_and_tabs(tmp_path: Path) -> None:
+    long_word, lines, tabs = paste(tmp_path, ["A" * 25, "one\ntwo\r\nthree\rfour", "a\tb\tcdefg\th"],
+                                   row=2, col=31)  # 10 columns: 31-40
+    assert rows_of(long_word) == {2: "A" * 10, 3: "A" * 10, 4: "A" * 5}
+    assert rows_of(lines) == {2: "one", 3: "two", 4: "three", 5: "four"}
+    assert all(c["col"] >= 31 for c in lines["cells"])
+    # Tab stops every 4 columns from the caret's column: a at 31, b at 35; cdefg does not fit
+    # after the next tab (39), so it starts row 3, and h goes to its next stop (39).
+    assert rows_of(tabs) == {2: "a   b", 3: "cdefg   h"}
+    assert [c["col"] for c in tabs["cells"] if c["ch"] != " "] == [31, 35, 31, 32, 33, 34, 35, 39]
+
+
+def test_paste_overflow_is_dropped_and_counted(tmp_path: Path) -> None:
+    got = paste(tmp_path, ["12345678 " * 10], row=23, col=31)[0]
+    assert set(rows_of(got)) == {23, 24}
+    assert got["dropped"] == 8 * 8  # eight words of 8 did not fit
+    assert got["end"]["row"] == 24
+    notice = run_js(tmp_path, [], [], calls=[{"module": "paste.js", "fn": "pasteNotice", "args": [got]}])
+    assert notice["calls"] == ["Pasted: 64 characters did not fit (past row 24) and were dropped."]
+
+
+def test_paste_notice(tmp_path: Path) -> None:
+    results = [{"replaced": 3, "unsupported": 1, "dropped": 0}, {"replaced": 0, "unsupported": 0, "dropped": 0},
+               {"replaced": 1, "unsupported": 2, "dropped": 1}]
+    got = run_js(tmp_path, [], [], calls=[{"module": "paste.js", "fn": "pasteNotice", "args": [r]}
+                                          for r in results])["calls"]
+    assert got == [
+        "Pasted: 3 characters replaced, 1 unsupported (shown as a dotted box).",
+        "",
+        "Pasted: 1 character replaced, 2 unsupported (shown as dotted boxes); "
+        "1 character did not fit (past row 24) and was dropped.",
+    ]

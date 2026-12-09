@@ -211,9 +211,11 @@ protocol numbers), `/api/status`, `GET /api/pages`, `GET|PUT /api/pages/{name}`,
 `POST /api/validate|compile|export.vdt`, `POST /api/emulator/send` with
 `GET /api/emulator/stream` (server-sent events: the server emulates the bytes at 120 bytes/s
 and streams the screen), and `POST /api/minitel/send|hangup`. The front end is
-`static/index.html`, `style.css` and three modules: `js/renderer.js` (shared by the editor and
-the Virtual Minitel), `js/model.js` (the page and its editing rules) and `js/editor.js` (the
-UI). `tests/test_designer_js.py` runs the first two under node and compares them with Python.
+`static/index.html`, `style.css` and these modules: `js/renderer.js` (shared by the editor and
+the Virtual Minitel), `js/model.js` (the page and its editing rules), `js/blink.js` (one clock
+for blinking), `js/paste.js` (converting and laying out pasted text), `js/lines.js` (the
+brushes' Shift lines) and `js/editor.js` (the UI). `tests/test_designer_js.py` runs renderer and
+model under node and compares them with Python, and unit-tests paste and lines there too.
 The plan below is the full designer; what the MVP leaves out is listed in §9.
 
 - `mts designer [--pages DIR]` starts aiohttp on `http://127.0.0.1:8370` and opens the browser.
