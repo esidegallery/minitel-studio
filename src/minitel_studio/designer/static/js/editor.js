@@ -408,13 +408,16 @@ function brushCell() {
 function setBrush(ch, mode) {
   if (mode === MODE_TEXT) {
     ch = spec.aliases[ch] ?? ch; // "^" -> "↑" (PROTOCOL.md §12 [V])
-    if (!canShow(spec, ch)) {
-      toast(ch in spec.font.glyphs ? unsupportedMessage(ch) : `The Minitel has no “${ch}”.`);
+    if (!(ch in spec.font.glyphs) || ch === spec.errorGlyph) {
+      toast(`The Minitel has no “${ch}”.`);
       return;
     }
   }
   state.brush = { ch, mode };
   updatePanel();
+  // Like typing: a character this Minitel lacks (§, ß) is allowed, with the warning; the
+  // compiler flags each cell painted with it (DECISIONS.md 2026-12-09).
+  if (mode === MODE_TEXT && !canShow(spec, ch)) toast(unsupportedMessage(ch), false, true);
 }
 
 function brushName() {

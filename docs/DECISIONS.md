@@ -622,8 +622,8 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 
 ## 2026-12-09: The Character brush, and one "Lining" toggle for text and mosaics
 - **Decision:** a Character brush paints whole cells with one character (default: the full
-  block). A key, a palette tile, or Alt+click with the Eyedropper chooses it; characters this
-  Minitel lacks are refused. It paints single-size cells only (the double-size toggles are greyed
+  block). A key, a palette tile, or Alt+click with the Eyedropper chooses it; a character this
+  Minitel lacks is accepted with a warning (see "Unsupported characters" below). It paints single-size cells only (the double-size toggles are greyed
   while it is active, and its panel says so). The attribute toggle "Separated mosaics" becomes
   **"Lining (underline / separated)"**: it separates mosaics, as before, and now also underlines
   text, in the Text tool too.
@@ -642,3 +642,20 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   in an ordinary drag.
 - **Why:** the usual behaviour of drawing programs (Photoshop, GIMP, Aseprite), at the resolution
   each brush actually paints.
+
+## 2026-12-09: Unsupported characters: allowed with a warning, except in paste
+- **Decision:** a character the device profile lacks (§ and ß on `m1-telic`) can be typed, chosen
+  for the Character brush (by key or from its dimmed palette tile), or picked with the Eyedropper.
+  Each time, the same message says what the Minitel shows instead ("ß is not on this Minitel
+  (m1-telic): it shows as _"), and the compiler warns for every such cell. **Paste is the one
+  exception:** it substitutes them (ß → ss), because pasted text is usually prose that was not
+  written for the Minitel. The Character brush used to refuse them (reviewer, PR #5).
+- **Options considered:** refuse them everywhere (blocks a page meant for a Minitel 1B, or one
+  where `_` is acceptable); substitute when typing too (typing "ß" and getting "ss" surprises).
+- **Why:** one rule for every tool that places a chosen character: the author decides, and is
+  told. Pasting is not a choice of character, so there the editor converts.
+
+## 2026-12-09: Greyscale stays on by default
+- **Decision:** the editor's **Greyscale** view stays ticked when it opens. No change.
+- **Why:** most Minitels in circulation, Tim's included, have monochrome screens, so the grey view
+  is what a page will look like. Colour is one click away for a colour Minitel.

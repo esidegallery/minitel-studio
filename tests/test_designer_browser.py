@@ -434,12 +434,16 @@ async def check_brushes(url: str) -> None:
         layers = (await page.js("minitelStudio.page()"))["layers"]
         assert row_cells(layers, 20)[1] == chr(0x7F) and layers["mode"][19][1] == "m"
 
-        # A key chooses the brush; ^ gives ↑; a missing character is refused.
+        # A key chooses the brush; ^ gives ↑. A character this Minitel lacks (ß, from its
+        # dimmed tile) is accepted with the warning, as typing it is.
         await page.key("A")
         assert await page.js("minitelStudio.brush()") == {"ch": "A", "mode": "t"}
         assert await page.js("document.getElementById('brush-name').textContent") == "“A”"
         await page.key("^")
         assert await page.js("minitelStudio.brush()") == {"ch": "↑", "mode": "t"}
+        await page.click('#chars .glyph[data-ch="ß"]')
+        assert await page.js("minitelStudio.brush()") == {"ch": "ß", "mode": "t"}
+        assert await page.js(TOAST) == "ß is not on this Minitel (m1-telic): it shows as _"
         await page.key("A")
 
         # Double size does not apply: tick it in the Text tool, then paint.

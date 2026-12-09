@@ -379,3 +379,22 @@ Phases 0 and 1 are done. The table above is kept for reference; the order is now
 | USB mic input: mono, high gain, often with 2–5 V "plug-in power" bias | Capacitor or transformer coupling plus attenuation in the interface circuit; see `HARDWARE.md` |
 | Audio clock drift between interface and Minitel | The demodulator resynchronises on every start bit; fine at these rates |
 | The designer UI grows large | Plain ES modules per tool; keep logic in Python where possible |
+
+## 11. Known issues
+
+Behaviour we know is imperfect and have chosen to leave for now. Each one is visible to the
+user (a warning, a note) rather than silently wrong.
+
+- **Column-40 cell after a clipped double-size delimiter** (compiler; found 2026-12-09 with
+  `tests/pagegen.py`'s random page, seed 1643 when the alphabet includes ↑; also on `main`).
+  - The setup: a text cell in column 40 takes its zone (its background, conceal or lining)
+    from a double-size space further left on the row, and later cells have overwritten part of
+    that space's big character. The compiler then needs the zone again, for example after a US.
+  - Why it fails: the zone can only come back at a delimiter (PROTOCOL.md §10).
+    - Rewriting the clipped double-size space would cover its neighbours again, and the
+      compiler does not rewrite the cells it would destroy.
+    - Column 40 leaves no room to write a fresh space just before the cell.
+  - What happens now: `compile_page` warns for that cell ("a background, conceal or underline
+    change in text needs a space…"). The editor marks it with a red corner, and the Minitel
+    shows it with the default background.
+  - A fix would rewrite the clipped run after the delimiter. It is rare enough to wait.
