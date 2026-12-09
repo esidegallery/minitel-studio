@@ -15,6 +15,8 @@ administrator password.
 
 3. Wait. The first time takes a few minutes, because it downloads Python and what Minitel
    Studio needs. When it is ready, the editor opens in your web browser by itself.
+   The first time, Terminal may show a yellow warning, **"Failed to patch the install name of
+   the dynamic library for …"**. It is harmless: ignore it.
 4. If the Mac asks **"Terminal would like to access files in your Documents folder"**, click
    **OK**. Your pages are saved in *Documents → Minitel Studio → pages*.
 

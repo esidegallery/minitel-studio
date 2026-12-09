@@ -99,6 +99,10 @@ not a protocol fact (DECISIONS.md 2026-12-08). STUM1B's 2100 Hz tone
 and silence remain settings (`answer_tone_s`, `answer_silence_s`) in case another set needs them.
 The Minitel also tolerated characters about 3% slower than 1200 baud; we send at exactly 1200.
 
+**6 s lead-in and repeated sends [V]** (`docs/HARDWARE.md`, 2026-12-08 Mac session): with this flow the Minitel reached C and
+the page followed after the 6 s lead-in. While connected, four further pages went straight
+through on the held carrier, with no new lead-in and no drop to F.
+
 Because the server cannot hear the Minitel before the Minitel has a carrier, the server's "ringing" state should **loop** the answer sequence (2100 → silence → 1300 for N seconds → repeat) until a 390 Hz carrier appears. Manual mode (answer on a keypress) should also be available.
 
 On the hxc2001 page, the one-way test works as follows: the user starts playback of a test WAV and then presses Connexion/Fin [H]. So our exported WAVs must include the answer preamble.
@@ -128,6 +132,8 @@ On the hxc2001 page, the one-way test works as follows: the user starts playback
 
   Sorted by brightness: black, blue, red, magenta, green, cyan, yellow, white. The designer
   must offer a greyscale preview and should present the palette in this order.
+  **[V]** (`docs/HARDWARE.md`, 2026-12-08 Mac session): the eight levels show in this order. On the CRT blue, red and magenta
+  (40–60 %) are hard to tell apart, so a page should not rely on them as distinct shades.
 
 ## 7. C0 control codes (Videotex mode) [S]
 
@@ -193,10 +199,14 @@ Colour index: 0 black, 1 red, 2 green, 3 yellow, 4 blue, 5 magenta, 6 cyan, 7 wh
 STUM1B lists 29 attribute codes: 8 foreground, 8 background, 4 sizes, 2 blink, 2 mask, 2 lining, 2 polarity [S].
 Full-screen mask and unmask are `ESC 23 20 58` and `ESC 23 20 5F` [S].
 
-**Blink rate [C]:** none of our sources give it. The designer shows a blinking character for
-0.5 s, then hides it for 0.5 s (its foreground drawn in the background colour, as for a concealed
-cell), about once a second (`BLINK_SHOWN_S`, `BLINK_HIDDEN_S` in `codes.py`). To be measured on the
-Minitel (HARDWARE.md, capability probe "Blink"). Still images (`mts render`) show the shown phase.
+**Verified on the device [V]** (`docs/HARDWARE.md`, 2026-12-08 Mac session): double height, double width and double size; inverse;
+lining (underline: a solid line the full width of the cell, at the bottom of the cell); conceal
+(the concealed text is hidden). Reveal is untested.
+
+**Blink rate [V]** (`docs/HARDWARE.md`, 2026-12-08 Mac session): a blinking character is shown for **1 s**, then hidden for
+**1 s** (a 2 s period). The designer hides it by drawing its foreground in the background colour,
+as for a concealed cell (`BLINK_SHOWN_S`, `BLINK_HIDDEN_S` in `codes.py`). Still images
+(`mts render`) show the shown phase.
 
 How the emulator treats sequences it does not act on (an emulator choice, not a device fact):
 `ESC [` (the Minitel 1B's ANSI-style CSI) is consumed up to its final byte (0x40–0x7E); PRO1/2/3
@@ -213,6 +223,8 @@ byte inside a sequence aborts the sequence and is then executed. Each case logs 
   - In text (G0) mode the delimiter is a **space (0x20)**.
   - In mosaic (G1) mode **any G1 character** is a delimiter for background colour.
   - The first space after a serial attribute counts as a delimiter even if nothing changes.
+  - **[V]** (`docs/HARDWARE.md`, 2026-12-08 Mac session): "Bg: blue red white" took each background at its space, and a
+    background change written directly before a letter ("no-space:X") left the letter uncoloured.
 - In G1 mode, "lining" means **separated (disjoint) mosaics**. STUM1B says lining is cleared on
   leaving G1 and disjoint on entering it [S]. Every SO or SI enters one set and leaves the other,
   so we read this as **lining and disjoint are both cleared on any SO/SI** [C/D]. Clearing only
@@ -242,9 +254,15 @@ n is the low 6 bits, so at most 63 repeats per REP. Chain REPs for longer runs. 
 ## 12. Character sets
 
 ### G0 (alphanumeric)
-ASCII 0x20–0x7E. The keyboard defaults to upper case in Videotex [S]. Lower-case display on an early Minitel 1 is **[D]**.
-Whether `` ^ \ ` { | } ~ `` (0x5E, 0x5C, 0x60, 0x7B–0x7E) show their ASCII shapes on the Minitel 1 is
-**[D]**; the emulator draws ASCII. Avoid them in pages until the probe has answered.
+ASCII 0x20–0x7E. The keyboard defaults to upper case in Videotex [S]. Lower-case letters display
+on Tim's Minitel 1 **[V]** (`docs/HARDWARE.md`, 2026-12-08 Mac session).
+
+**0x5E shows as ↑ [V]** (`docs/HARDWARE.md`, 2026-12-08 Mac session): an up arrow, not a caret. The emulator draws ↑, the editor shows ↑, and
+typing `^` in the editor enters it; in Unicode, 0x5E maps to U+2191 ↑ and back.
+
+Whether `` \ ` { | } ~ `` (0x5C, 0x60, 0x7B–0x7E) show their ASCII shapes on the Minitel 1 is
+**[D]**; the emulator draws ASCII. Test card 2 shows each one, labelled. Avoid them in pages
+until it has answered.
 
 ### G1 (mosaic / semigraphic) [C]
 After SO, bytes 0x20–0x3F and 0x60–0x7F are 2 × 3 block patterns. Bit 0x20 is always set, and the other bits map to blocks:
@@ -262,6 +280,7 @@ code = 0x20 | sum(bits)      0x20 = empty, 0x7F = full block
 Cell block heights in pixels are 3/4/3 of the 10 rows [C]. There are 128 forms: 64 joined plus 64 disjoint (separated) [S].
 In G1, bytes 0x40–0x5F show the G0 capital letters [C/D].
 0x7F in G1 is the full block [C]; in G0 it is DEL (§7).
+All 64 joined forms and the separated forms display as drawn above **[V]** (`docs/HARDWARE.md`, 2026-12-08 Mac session).
 
 ### G2 via SS2 [S]
 Accents are **non-spacing**: `SS2 <accent> <letter>`. For example, é = `19 42 65`.
@@ -277,7 +296,10 @@ Accents are **non-spacing**: `SS2 <accent> <letter>`. For example, é = `19 42 6
 | 7A | œ | 31 | ± |
 | 7B | ß | 38 | ÷ |
 
-Availability on an early Minitel 1 is **[D]**. The capability probe page (Phase 3) tests it.
+On Tim's Minitel 1 **[V]** (`docs/HARDWARE.md`, 2026-12-08 Mac session): the accents (é è à ç ê ë î ô ù û) and £ ° ± ÷ ← → ↓ Œ œ
+display. **§ (SS2 27) and ß (SS2 7B) display as `_`**: this Minitel does not have them. The
+device profile `m1-telic` (the default) lists them as unsupported, so the emulator draws `_` and
+the editor warns.
 
 ## 13. Keyboard → server [S, V]
 
