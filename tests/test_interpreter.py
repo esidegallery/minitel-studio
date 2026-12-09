@@ -9,6 +9,7 @@ from minitel_studio.emulator.interpreter import ERROR_GLYPH, Interpreter, emulat
 from minitel_studio.emulator.screen import Screen
 from minitel_studio.videotex.builder import B
 from minitel_studio.videotex.codes import C0, Colour, Size
+from minitel_studio.videotex.profiles import DeviceProfile
 
 BLUE, RED = int(Colour.BLUE), int(Colour.RED)
 BS, LF = bytes([C0.BS]), bytes([C0.LF])
@@ -148,8 +149,23 @@ def test_can_uses_current_fg_and_active_bg() -> None:
 
 
 def test_ss2_accents_and_symbols() -> None:
-    s = screen(b"\x19\x42e\x19\x41a\x19\x4bc\x19\x23\x19\x7b")
-    assert row_text(s, 1) == "éàç£ß" and cursor(s) == (1, 6)
+    s = screen(b"\x19\x42e\x19\x41a\x19\x4bc\x19\x23\x19\x7a")
+    assert row_text(s, 1) == "éàç£œ" and cursor(s) == (1, 6)
+
+
+def test_m1_telic_shows_underscore_for_missing_g2() -> None:
+    """PROTOCOL.md §12 [V]: Tim's Minitel 1 shows "_" for § (SS2 27) and ß (SS2 7B)."""
+    s = screen(b"\x19\x27\x19\x7b\x19\x7a\x19\x6a")
+    assert row_text(s, 1) == "__œŒ" and cursor(s) == (1, 5)
+    every = DeviceProfile("every-char", "test: nothing missing", frozenset(), "_")
+    assert row_text(emulate(b"\x19\x27\x19\x7b", every), 1) == "§ß"
+
+
+def test_g0_5e_shows_up_arrow() -> None:
+    """PROTOCOL.md §12 [V]: 0x5E is drawn as ↑ on the Minitel, so the cell holds "↑"."""
+    s = screen(b"A^B")
+    assert row_text(s, 1) == "A↑B" and cursor(s) == (1, 4)
+    assert row_text(screen(b"^\x12\x42"), 1) == "↑↑↑"  # REP repeats it
 
 
 def test_ss2_accent_without_composed_form_shows_letter() -> None:

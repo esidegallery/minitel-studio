@@ -549,3 +549,42 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   card plugged in later is invisible until the library restarts. These two functions are private
   but have been stable for years and are the usual way to do this with sounddevice; the call is
   isolated in one function and guarded, so a future change would only bring back the restart.
+
+## 2026-12-09: Blink is 1 s shown, 1 s hidden
+- **Decision:** `BLINK_SHOWN_S = BLINK_HIDDEN_S = 1.0` (was 0.5 each). The editor, the Virtual
+  Minitel and the browser test all read it from `codes.py` through `/api/spec`.
+- **Why:** measured on Tim's Minitel (HARDWARE.md 2026-12-08, PROTOCOL.md §9 [V]). The old value
+  was a guess.
+
+## 2026-12-09: 0x5E is "↑" in our cells; "^" is only an alias for it
+- **Decision:** the Unicode character for G0 0x5E is U+2191 ↑ (`G0_DISPLAY` in `codes.py`). The
+  emulator stores ↑ for 0x5E, `decode_text` returns ↑, and both ↑ and ^ encode to 0x5E. A typed
+  or pasted `^`, `Page.set_text("^")` and a page file holding `^` all become ↑. The font draws the
+  arrow for both characters.
+- **Options considered:** keep "^" in cells and only draw it as an arrow. Then the page, its
+  JSON and every text export would say "^" while the Minitel shows an arrow, and searching a page
+  for "↑" would fail.
+- **Why:** the Minitel shows an up arrow there (PROTOCOL.md §12 [V]). The cell should hold what
+  the screen shows, as it does for every other character; the alias keeps the key that produces
+  it (Shift+6 on most keyboards) working.
+
+## 2026-12-09: Device profiles, starting with `m1-telic`
+- **Decision:** `videotex/profiles.py` has a `DeviceProfile`: a name, the characters the model
+  lacks, and what it shows for them. `m1-telic` (Tim's Minitel 1) lacks § (SS2 27) and ß (SS2 7B)
+  and shows `_`. It is the default for `emulate`, `Interpreter` and `compile_page`. The compiler
+  warns for each such cell; the editor dims those palette tiles with a tooltip but still lets
+  them be used; Paste replaces ß with "ss". œ stays supported. The device facts themselves
+  (`M1_TELIC_MISSING_G2`, `MISSING_G2_SHOWN_AS`) live in `codes.py`.
+- **Options considered:** remove § and ß from the G2 table (wrong for a Minitel 1B, and pages
+  would fail to load); a per-character flag in `G2_SYMBOLS` (mixes STUM1B facts with one
+  device's gaps).
+- **Why:** STUM1B describes the 1B, and an early Minitel 1 has gaps. Naming the device keeps the
+  standard table intact and makes room for the friend's or another Minitel later. The random
+  round-trip test runs with a test profile that has no gaps, so § and ß are still covered.
+
+## 2026-12-09: Underline on pixel row 8 of the cell
+- **Decision:** lining is drawn on row 8 of the 10-row cell (`UNDERLINE_ROW`), one row below the
+  letters' baseline, leaving row 9 dark. It was on row 9.
+- **Why:** in the device photo the underline sits just under the letters with a dark gap below it.
+  On row 9 ours touched the next text row and, at the editor's zoom, read as part of that row's
+  background, so it was hard to see. Descenders (g, p, q, y) cross the line, as on a typewriter.

@@ -20,7 +20,13 @@ from minitel_studio.emulator.cell import (
     place,
 )
 from minitel_studio.emulator.screen import Screen, ZoneAttributes
-from minitel_studio.videotex.charsets import compose_accent, g2_symbol, is_g1_letter, is_mosaic_code
+from minitel_studio.videotex.charsets import (
+    compose_accent,
+    g0_char,
+    g2_symbol,
+    is_g1_letter,
+    is_mosaic_code,
+)
 from minitel_studio.videotex.codes import (
     C0,
     COLOUR_COUNT,
@@ -52,6 +58,7 @@ from minitel_studio.videotex.codes import (
     Pro,
     Size,
 )
+from minitel_studio.videotex.profiles import DEFAULT_PROFILE, DeviceProfile
 
 log = logging.getLogger(__name__)
 
@@ -63,8 +70,11 @@ CSI_MAX = 16  # give up on an ESC [ sequence that has no final byte after this m
 class Interpreter:
     """``Interpreter().feed(data)`` updates ``.screen``. Feed may be called with any chunking."""
 
-    def __init__(self, screen: Screen | None = None) -> None:
+    def __init__(
+        self, screen: Screen | None = None, profile: DeviceProfile = DEFAULT_PROFILE
+    ) -> None:
         self.screen = screen if screen is not None else Screen()
+        self.profile = profile  # what this model cannot show (PROTOCOL.md §12 [V])
         self.warnings: list[str] = []
         self._seq = bytearray()  # an incomplete multi-byte sequence
         self._last: tuple[str, str] | None = None  # (mode, ch) of the last character, for REP
@@ -275,7 +285,8 @@ class Interpreter:
         code = seq[1]
         symbol = g2_symbol(code)
         if symbol is not None:
-            self._put_text(symbol, delimiter=False)
+            # §12 [V]: a model without the symbol (§ and ß on Tim's Minitel 1) shows "_".
+            self._put_text(self.profile.shown(symbol), delimiter=False)
             return 2
         if code in Accent:
             if len(seq) < 3:
@@ -299,13 +310,13 @@ class Interpreter:
             if is_mosaic_code(b):  # includes 0x7F, the full block (§12)
                 self._put_mosaic(chr(b))
             elif is_g1_letter(b):  # §12 [C/D]: G1 0x40-0x5F show the G0 capitals
-                self._put_text(chr(b), delimiter=False, g1_char=True)
+                self._put_text(g0_char(b), delimiter=False, g1_char=True)
         elif b == DEL:
             # PROTOCOL.md §7 note [D]: in G0, DEL erases the cell under the cursor and does
             # not move the cursor.
             self._place(Cell(" ", MODE_TEXT, s.attrs.fg, s.active.bg), s.row, s.col)
         else:
-            self._put_text(chr(b), delimiter=b == SPACE)
+            self._put_text(g0_char(b), delimiter=b == SPACE)  # 0x5E shows as ↑ (§12 [V])
 
     def _put_text(self, ch: str, delimiter: bool, g1_char: bool = False) -> None:
         """Write a text character at the cursor with the current attributes, then advance."""
@@ -422,6 +433,6 @@ class Interpreter:
             self._goto(s.row - 1 if s.row > FIRST_ROW else LAST_ROW, s.col)
 
 
-def emulate(data: bytes) -> Screen:
+def emulate(data: bytes, profile: DeviceProfile = DEFAULT_PROFILE) -> Screen:
     """Run ``data`` through a fresh interpreter and return the resulting screen."""
-    return Interpreter().feed(data)
+    return Interpreter(profile=profile).feed(data)

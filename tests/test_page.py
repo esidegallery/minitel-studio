@@ -15,13 +15,19 @@ from minitel_studio.page.io import PageFormatError, dumps, load, loads, page_to_
 from minitel_studio.page.model import Page, mosaic_char
 from minitel_studio.emulator.render import render_rgb
 from minitel_studio.videotex.codes import C0, CELL_HEIGHT, CELL_WIDTH, FIRST_ROW, Attr, Colour, Size
+from minitel_studio.videotex.profiles import DEFAULT_PROFILE, DeviceProfile
 
 ROUND_TRIP_PAGES = 2000
 CHUNK = 250
 
 
-def round_trip(page: Page) -> Page:
-    return Page.from_screen(emulate(compile_page(page).data))
+# A Minitel with every character in our tables, so the round trip covers § and ß too. Tim's
+# m1-telic shows "_" for those (PROTOCOL.md §12 [V]); see test_unsupported_characters_warn.
+EVERY_CHAR = DeviceProfile("every-char", "test: nothing missing", frozenset(), "_")
+
+
+def round_trip(page: Page, profile: DeviceProfile = EVERY_CHAR) -> Page:
+    return Page.from_screen(emulate(compile_page(page, profile).data, profile))
 
 
 # --- model -------------------------------------------------------------------------------------
@@ -316,9 +322,35 @@ def test_round_trip_random_pages(start: int) -> None:
     """emulate(compile(page)) == page for thousands of random valid pages."""
     for seed in range(start, start + CHUNK):
         page = random_page(random.Random(seed))
-        result = compile_page(page)
+        result = compile_page(page, EVERY_CHAR)
         assert result.warnings == [], f"seed {seed}"
         assert round_trip(page).same_cells(page), f"seed {seed}"
+
+
+def test_unsupported_characters_warn() -> None:
+    """m1-telic lacks § and ß: the emulator shows "_" and the compiler says why (§12 [V])."""
+    page = Page()
+    page.set_text(3, 2, "a§bßcœ")
+    result = compile_page(page)
+    assert DEFAULT_PROFILE.name == "m1-telic"
+    assert [(w.row, w.col) for w in result.warnings] == [(3, 3), (3, 5)]
+    assert all("not on this Minitel (m1-telic): it shows as _" in w.message
+               for w in result.warnings)
+    shown = round_trip(page, DEFAULT_PROFILE)
+    assert "".join(shown[3, c].ch for c in range(2, 8)) == "a_b_cœ"
+    assert compile_page(page, EVERY_CHAR).warnings == []
+
+
+def test_caret_loads_as_up_arrow() -> None:
+    """0x5E shows as ↑ (§12 [V]): a page file holding "^" loads as "↑" and compiles to 0x5E."""
+    page = Page()
+    page.set_text(2, 2, "↑")
+    data = page_to_dict(page)
+    data["layers"]["text"][1] = data["layers"]["text"][1].replace("↑", "^")
+    loaded = loads(json.dumps(data))
+    assert loaded[2, 2].ch == "↑"
+    assert b"^" in compile_page(loaded).data
+    assert round_trip(loaded).same_cells(loaded)
 
 
 # --- CLI ---------------------------------------------------------------------------------------

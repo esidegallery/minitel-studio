@@ -80,6 +80,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .glyph { padding: 2px; line-height: 0; background: #000; }
 .glyph canvas { display: block; }
 .glyph.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.glyph.unsupported { opacity: 0.35; border-style: dashed; }
 
 .vm {
   position: fixed; left: 0; top: 0; z-index: 5;

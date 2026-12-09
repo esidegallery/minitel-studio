@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from minitel_studio.page import io
+from minitel_studio.videotex.codes import BLINK_HIDDEN_S, BLINK_SHOWN_S
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -139,11 +140,17 @@ BLINK_FRAMES = """(async () => {
     return n;
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  await sleep((1250 - (Date.now() %% 1000)) %% 1000);
+  // Sample the middle of the shown phase, then the middle of the hidden phase (blink.js).
+  const [shown, hidden] = [%d, %d];
+  const period = shown + hidden;
+  await sleep((period + shown / 2 - (Date.now() %% period)) %% period);
   const first = white();
-  await sleep(500);
+  await sleep(shown / 2 + hidden / 2);
   return [first, white()];
 })()"""
+
+
+BLINK_MS = (round(BLINK_SHOWN_S * 1000), round(BLINK_HIDDEN_S * 1000))  # 1 s, 1 s (§9 [V])
 
 
 async def check_blink(url: str) -> None:
@@ -160,9 +167,9 @@ async def check_blink(url: str) -> None:
 
         zoom = await page.js("Number(document.getElementById('zoom').value)")
         cw, ch = 8 * zoom, 10 * zoom
-        shown, hidden = await page.js(BLINK_FRAMES % ('"#canvas"', 4 * cw, 10 * ch, cw, ch))
+        shown, hidden = await page.js(BLINK_FRAMES % ('"#canvas"', 4 * cw, 10 * ch, cw, ch, *BLINK_MS))
         assert shown > 0 and hidden == 0, ("editor, blinking X", shown, hidden)
-        steady = await page.js(BLINK_FRAMES % ('"#canvas"', 5 * cw, 10 * ch, cw, ch))
+        steady = await page.js(BLINK_FRAMES % ('"#canvas"', 5 * cw, 10 * ch, cw, ch, *BLINK_MS))
         assert steady[0] == steady[1] > 0, ("editor, steady Y", steady)
 
         # The same page on the Virtual Minitel, through compiler and emulator.
@@ -171,9 +178,9 @@ async def check_blink(url: str) -> None:
         await page.wait_for("document.getElementById('vm-progress').value >= 1", timeout=30)
         scale = await page.js("Number(document.getElementById('vm-scale').value)")
         cw, ch = 8 * scale, 10 * scale
-        shown, hidden = await page.js(BLINK_FRAMES % ('"#vm-canvas"', 4 * cw, 10 * ch, cw, ch))
+        shown, hidden = await page.js(BLINK_FRAMES % ('"#vm-canvas"', 4 * cw, 10 * ch, cw, ch, *BLINK_MS))
         assert shown > 0 and hidden == 0, ("Virtual Minitel, blinking X", shown, hidden)
-        steady = await page.js(BLINK_FRAMES % ('"#vm-canvas"', 5 * cw, 10 * ch, cw, ch))
+        steady = await page.js(BLINK_FRAMES % ('"#vm-canvas"', 5 * cw, 10 * ch, cw, ch, *BLINK_MS))
         assert steady[0] == steady[1] > 0, ("Virtual Minitel, steady Y", steady)
         assert not page.exceptions, page.exceptions
 
@@ -230,6 +237,25 @@ async def check_send_flow(url: str) -> None:
         assert not page.exceptions, page.exceptions
 
 
+async def check_device_profile(url: str) -> None:
+    """PROTOCOL.md §12 [V]: typing ^ enters ↑ (what 0x5E shows); the palette dims § and ß
+    (missing on m1-telic) with a tooltip, but not œ."""
+    async with cdp.browser(BROWSER, url) as page:
+        await ready(page)
+        await click_cell(page, 3, 2)
+        await page.key("^")
+        await page.key("A")
+        assert (await page.js(ROW_TEXT % 3))[1:3] == "↑A"
+        for ch in "§ß":
+            title = await page.js(f"document.querySelector('#chars .glyph[data-ch=\"{ch}\"]').title")
+            assert title == f"{ch} is not on this Minitel (m1-telic): it shows as _", title
+            assert await page.js(
+                f"document.querySelector('#chars .glyph[data-ch=\"{ch}\"]').classList.contains('unsupported')")
+        assert not await page.js(
+            "document.querySelector('#chars .glyph[data-ch=\"œ\"]').classList.contains('unsupported')")
+        assert not page.exceptions, page.exceptions
+
+
 def run_in_designer(tmp_path: Path, check) -> None:
     pages = tmp_path / "pages"
     pages.mkdir()
@@ -252,3 +278,7 @@ def test_blinking_cells_blink_in_the_editor_and_the_virtual_minitel(tmp_path: Pa
 
 def test_send_to_minitel_starts_the_carrier_then_counts_down(tmp_path: Path) -> None:
     run_in_designer(tmp_path, check_send_flow)
+
+
+def test_caret_types_an_up_arrow_and_missing_characters_are_dimmed(tmp_path: Path) -> None:
+    run_in_designer(tmp_path, check_device_profile)

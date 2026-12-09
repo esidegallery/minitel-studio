@@ -21,6 +21,9 @@ CELL_WIDTH = 8  # pixels [C]
 CELL_HEIGHT = 10  # pixels [C]
 MOSAIC_BLOCK_WIDTH = 4  # two blocks across a cell
 MOSAIC_BLOCK_HEIGHTS = (3, 4, 3)  # top, middle, bottom block heights in pixels [C]
+# Lining (underline) is drawn on this pixel row of the cell: one below the letters' baseline
+# (row 7), leaving a dark row before the next text row, as on Tim's Minitel (PROTOCOL.md §9 [V]).
+UNDERLINE_ROW = 8
 
 
 # --- C0 control codes: PROTOCOL.md §7 [S] (SOH/EOT: §14 [S]) -----------------------------------
@@ -55,6 +58,11 @@ SPACE = 0x20  # also the serial-attribute delimiter in G0 (§10)
 DEL = 0x7F  # §7 "erase position" in G0; the full block in G1 (§12). See PROTOCOL.md §7 note.
 PRINTABLE_FIRST = 0x20  # G0 printable range, ASCII 0x20-0x7E (§12)
 PRINTABLE_LAST = 0x7E
+
+# G0 codes the Minitel draws differently from ASCII, and the Unicode character we use for each
+# (PROTOCOL.md §12 [V]): 0x5E is an up arrow, not a caret. Typing or pasting the ASCII
+# character still gives the code, so "^" becomes "↑".
+G0_DISPLAY = {0x5E: "↑"}
 
 
 # --- Cursor addressing: PROTOCOL.md §8 [S] ---------------------------------------------------
@@ -94,10 +102,9 @@ class Attr(IntEnum):
 COLOUR_COUNT = 8
 
 # Blink (ESC 48): a blinking character is shown, then hidden (drawn in its background colour).
-# PROTOCOL.md §9 [C]: no source gives the rate; about once a second, half shown and half hidden,
-# until it is measured on the Minitel (HARDWARE.md).
-BLINK_SHOWN_S = 0.5
-BLINK_HIDDEN_S = 0.5
+# PROTOCOL.md §9 [V]: 1 s shown, 1 s hidden on Tim's Minitel (HARDWARE.md, 2026-12-08).
+BLINK_SHOWN_S = 1.0
+BLINK_HIDDEN_S = 1.0
 
 ESC_CSI = 0x5B  # ESC [ ...: ANSI-style sequence on the Minitel 1B; consumed (PROTOCOL.md §9 note)
 CSI_FINAL_FIRST = 0x40  # a CSI sequence ends with a byte in 0x40..0x7E
@@ -206,6 +213,11 @@ G2_SYMBOLS = {
     0x7A: "œ",
     0x7B: "ß",
 }
+
+# Device profile "m1-telic" (Tim's Minitel 1, Telic Alcatel): the G2 codes it does not have.
+# It shows "_" in their place (PROTOCOL.md §12 [V], HARDWARE.md 2026-12-08): § and ß.
+M1_TELIC_MISSING_G2 = frozenset({0x27, 0x7B})
+MISSING_G2_SHOWN_AS = 0x5F  # "_"
 
 
 # --- Keyboard function keys: SEP + code, PROTOCOL.md §13 [S] ------------------------------------

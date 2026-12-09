@@ -90,7 +90,10 @@ Pictures in [`docs/hardware/2026-12-08/`](hardware/2026-12-08/):
   - **Sizes [V]:** double height ("Tall"), double width ("wide") and double size ("Big").
   - **Inverse, lining (underline), conceal [V]:** "Inverse" is inverted, "Lined" has a solid
     underline the full width of each cell, and the concealed word is hidden ("<-conceal" shows).
-    The device's underline is much heavier than the emulator's.
+    The device's underline sits just under the letters with a dark gap below; ours was on the
+    cell's last row and merged with the next row, so it was moved up one row. The space before
+    "Lined" (the delimiter that starts the lining) is **not** underlined on the device; the
+    emulator underlines it (see Round 2 checks).
   - **Background at a delimiter [V]:** "Bg: blue red white" has its backgrounds from the spaces,
     and "no-space:X" stays uncoloured (a background change with no delimiter does nothing).
   - **Blink [V]:** Tim reports "Blink" is **1 s shown, 1 s hidden** (a 2 s period). In the
@@ -125,6 +128,8 @@ Send **Test card 2** from the editor and photograph it. Each line says what it e
 - [ ] Double width at column 40: drawn at normal width, and the next character wraps (§16 [D]).
 - [ ] Overwriting part of a double-size character: the big glyph is clipped (§16 [D]).
 - [ ] Attributes reset after US: text after the US is white on black, normal size (§8 [C/D]).
+- [ ] Lining with spaces inside: is the space that starts the zone underlined? Are the spaces
+      between the lined words? (PROTOCOL.md §9 [D])
 
 ## Milestone log
 

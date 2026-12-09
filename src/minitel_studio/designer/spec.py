@@ -16,7 +16,7 @@ from minitel_studio.emulator.render import COLOUR_RGB, grey_rgb
 from minitel_studio.page import io
 from minitel_studio.page.model import MOSAIC_HEIGHT, MOSAIC_WIDTH
 from minitel_studio.transport.devices import USB_CARD_NAME
-from minitel_studio.videotex.charsets import encode_char
+from minitel_studio.videotex.charsets import encode_char, g0_char
 from minitel_studio.videotex.codes import (
     ACCENT_COMBINING,
     BLINK_HIDDEN_S,
@@ -28,6 +28,7 @@ from minitel_studio.videotex.codes import (
     DEFAULT_FG,
     FIRST_COL,
     FIRST_ROW,
+    G0_DISPLAY,
     G2_SYMBOLS,
     GREY_ORDER,
     GREY_PERCENT,
@@ -41,14 +42,16 @@ from minitel_studio.videotex.codes import (
     PRINTABLE_LAST,
     ROWS,
     STATUS_ROW,
+    UNDERLINE_ROW,
     Colour,
     Size,
 )
+from minitel_studio.videotex.profiles import DEFAULT_PROFILE
 
 
 def text_chars() -> list[str]:
     """Every character a text cell can hold: G0, the G2 symbols, accented letters, SUB's symbol."""
-    chars = [chr(c) for c in range(PRINTABLE_FIRST, PRINTABLE_LAST + 1)]
+    chars = [g0_char(c) for c in range(PRINTABLE_FIRST, PRINTABLE_LAST + 1)]  # 0x5E is ↑
     chars += list(G2_SYMBOLS.values())
     for base in range(PRINTABLE_FIRST + 1, PRINTABLE_LAST + 1):
         for mark in ACCENT_COMBINING.values():
@@ -65,7 +68,8 @@ def text_chars() -> list[str]:
 
 def palette_chars() -> list[str]:
     """The non-ASCII characters offered in the editor's palette: G2 symbols, then the accented
-    letters French needs (any other accented letter can still be typed)."""
+    letters French needs (any other accented letter can still be typed). Characters the device
+    profile lacks are listed too; the editor dims them (``spec["profile"]``)."""
     french = "àâäçéèêëîïôöùûüÿÀÂÄÇÉÈÊËÎÏÔÖÙÛÜ"
     return list(G2_SYMBOLS.values()) + [ch for ch in french if _encodable(ch)]
 
@@ -80,6 +84,7 @@ def _encodable(ch: str) -> bool:
 
 def editor_spec(version: str) -> dict[str, Any]:
     font = {ch: list(bitmap(ch)) for ch in text_chars() if glyph(ch) is not None}
+    aliases = {chr(code): ch for code, ch in G0_DISPLAY.items()}  # "^" -> "↑" (§12 [V])
     return {
         "version": version,
         "geometry": {
@@ -98,6 +103,16 @@ def editor_spec(version: str) -> dict[str, Any]:
         "font": {
             "glyphs": font,
             "fallback": list(bitmap("￿")),  # the hollow box for anything unknown
+            "underlineRow": UNDERLINE_ROW,  # PROTOCOL.md §9 [V]
+        },
+        # Typing or pasting the key gives the character the Minitel shows for its code.
+        "aliases": aliases,
+        # The device profile (PROTOCOL.md §12 [V]): characters it lacks and what it shows.
+        "profile": {
+            "name": DEFAULT_PROFILE.name,
+            "description": DEFAULT_PROFILE.description,
+            "unsupported": sorted(DEFAULT_PROFILE.unsupported),
+            "shownAs": DEFAULT_PROFILE.shown_as,
         },
         "paletteChars": palette_chars(),
         "mosaic": {
@@ -140,7 +155,7 @@ def editor_spec(version: str) -> dict[str, Any]:
             },
         },
         "errorGlyph": ERROR_GLYPH,
-        # PROTOCOL.md §9 [C]: blinking cells are shown, then hidden, in these milliseconds.
+        # PROTOCOL.md §9 [V]: blinking cells are shown, then hidden, in these milliseconds.
         "blink": {"shownMs": round(BLINK_SHOWN_S * 1000), "hiddenMs": round(BLINK_HIDDEN_S * 1000)},
         # Send to Minitel: the carrier starts, then the user presses Connexion/Fin within this.
         "send": {"connectWindowS": CONNECT_WINDOW_S, "cardName": USB_CARD_NAME},

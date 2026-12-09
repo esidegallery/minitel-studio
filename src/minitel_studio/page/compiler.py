@@ -45,6 +45,7 @@ from minitel_studio.emulator.cell import (
     BLANK,
     MODE_COVERED,
     MODE_MOSAIC,
+    MODE_TEXT,
     Cell,
     anchor_offset,
     covered_offsets,
@@ -67,6 +68,7 @@ from minitel_studio.videotex.codes import (
     Attr,
     Size,
 )
+from minitel_studio.videotex.profiles import DEFAULT_PROFILE, DeviceProfile
 
 BYTES_PER_SECOND_1200 = 120  # 1200 baud, 10 bits per character with 7E1 (PROTOCOL.md §3)
 MIN_REP_RUN = 4  # a run of this many identical cells or more is sent as one cell plus REP
@@ -100,8 +102,9 @@ class CompileResult:
         return self.size / BYTES_PER_SECOND_1200
 
 
-def compile_page(page: Page) -> CompileResult:
-    return _Compiler(page).run()
+def compile_page(page: Page, profile: DeviceProfile = DEFAULT_PROFILE) -> CompileResult:
+    """Compile ``page``. The warnings compare the page with what ``profile``'s Minitel shows."""
+    return _Compiler(page, profile).run()
 
 
 def _is_delimiter(cell: Cell) -> bool:
@@ -236,10 +239,10 @@ def _schedule(writers: list[Pos], unit_of: dict[Pos, Pos],
 
 
 class _Compiler:
-    def __init__(self, page: Page) -> None:
+    def __init__(self, page: Page, profile: DeviceProfile = DEFAULT_PROFILE) -> None:
         self.page = page
         self.out = bytearray()
-        self.term = Interpreter()
+        self.term = Interpreter(profile=profile)
         self.need_us = True  # the next write must start with a US
         self.zone_sources: dict[Pos, int] = {}  # valid cells that need a zone -> its delimiter
 
@@ -308,7 +311,12 @@ class _Compiler:
         out = []
         for row, col in self.diffs():
             want, got = self.page[row, col], self.s[row, col]
-            if _only_zone_differs(want, got):
+            profile = self.term.profile
+            if want.mode == MODE_TEXT and not profile.supports(want.ch):
+                # PROTOCOL.md §12 [V]: e.g. § and ß on Tim's Minitel 1.
+                message = (f"{want.ch} is not on this Minitel ({profile.name}): it shows as "
+                           f"{profile.shown_as}")
+            elif _only_zone_differs(want, got):
                 message = (f"a background, conceal or underline change in text needs a space (or "
                            f"mosaic) just before it with the same attributes (PROTOCOL.md §10); "
                            f"it will show with background {got.bg}")

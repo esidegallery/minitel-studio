@@ -80,7 +80,13 @@ def test_index_static_version_and_spec(tmp_path: Path) -> None:
             assert [c["name"] for c in spec["colours"]][:2] == ["black", "red"]
             assert spec["greyOrder"] == [0, 4, 1, 5, 2, 6, 3, 7]
             assert spec["send"] == {"connectWindowS": 5.0, "cardName": "USB PnP Sound Device"}
-            assert spec["blink"] == {"shownMs": 500, "hiddenMs": 500}
+            assert spec["blink"] == {"shownMs": 1000, "hiddenMs": 1000}  # PROTOCOL.md §9 [V]
+            assert spec["profile"]["name"] == "m1-telic"
+            assert sorted(spec["profile"]["unsupported"]) == ["§", "ß"]
+            assert spec["profile"]["shownAs"] == "_"
+            assert "§" in spec["paletteChars"] and "œ" in spec["paletteChars"]
+            assert spec["aliases"] == {"^": "↑"} and "↑" in spec["font"]["glyphs"]
+            assert spec["font"]["underlineRow"] == 8
             status = await (await client.get("/api/status")).json()
             assert status["device"] == "USB PnP Sound Device (Core Audio, #2)"
             assert status["state"] == "idle"

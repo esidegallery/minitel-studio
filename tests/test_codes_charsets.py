@@ -8,12 +8,15 @@ from minitel_studio.videotex.charsets import (
     compose_accent,
     decode_text,
     encode_text,
+    g0_char,
     is_mosaic_code,
     mosaic_bits,
     mosaic_code,
     mosaic_to_sextant,
+    normalize_char,
 )
 from minitel_studio.videotex.codes import Accent, Colour
+from minitel_studio.videotex.profiles import DEFAULT_PROFILE, PROFILES
 
 
 def test_grey_order_is_dark_to_bright() -> None:
@@ -96,6 +99,23 @@ def test_encode_text_cafe() -> None:
 def test_encode_and_decode(text: str, data: bytes) -> None:
     assert encode_text(text) == data
     assert decode_text(data) == text
+
+
+def test_up_arrow_is_0x5e() -> None:
+    """PROTOCOL.md §12 [V]: the Minitel draws 0x5E as ↑. Both ↑ and ^ encode to it, and it
+    decodes as ↑."""
+    assert encode_text("↑") == encode_text("^") == b"\x5e"
+    assert decode_text(b"a^b") == "a↑b"
+    assert g0_char(0x5E) == "↑" and g0_char(0x41) == "A"
+    assert normalize_char("^") == "↑" and normalize_char("a") == "a"
+
+
+def test_m1_telic_profile() -> None:
+    """PROTOCOL.md §12 [V]: the default profile lacks § and ß (shown as "_"), keeps œ."""
+    assert DEFAULT_PROFILE is PROFILES["m1-telic"]
+    assert DEFAULT_PROFILE.unsupported == {"§", "ß"}
+    assert DEFAULT_PROFILE.shown("ß") == "_" and DEFAULT_PROFILE.shown("œ") == "œ"
+    assert DEFAULT_PROFILE.supports("œ") and not DEFAULT_PROFILE.supports("§")
 
 
 def test_encode_unmappable() -> None:

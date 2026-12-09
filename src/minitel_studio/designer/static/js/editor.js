@@ -273,8 +273,22 @@ function buildGlyphPalettes() {
   const chars = $("chars");
   chars.textContent = "";
   for (const ch of spec.paletteChars) {
-    chars.append(glyphButton(ch, MODE_TEXT, ch, () => typeChar(ch)));
+    const button = glyphButton(ch, MODE_TEXT, ch, () => typeChar(ch));
+    if (!supported(ch)) {
+      button.classList.add("unsupported");
+      button.title = unsupportedMessage(ch);
+    }
+    chars.append(button);
   }
+}
+
+// The device profile (PROTOCOL.md §12 [V]): characters this Minitel lacks and shows as "_".
+function supported(ch) {
+  return !spec.profile.unsupported.includes(ch);
+}
+
+function unsupportedMessage(ch) {
+  return `${ch} is not on this Minitel (${spec.profile.name}): it shows as ${spec.profile.shownAs}`;
 }
 
 function glyphButton(ch, mode, title, onClick) {
@@ -421,6 +435,7 @@ function redo() {
 // --- text tool ------------------------------------------------------------------------------
 
 function typeChar(ch) {
+  ch = spec.aliases[ch] ?? ch; // "^" gives "↑": 0x5E shows as an up arrow (PROTOCOL.md §12 [V])
   if (!(ch in spec.font.glyphs)) return false;
   typeCell(textCell(ch));
   return true;

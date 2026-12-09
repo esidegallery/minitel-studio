@@ -200,8 +200,11 @@ STUM1B lists 29 attribute codes: 8 foreground, 8 background, 4 sizes, 2 blink, 2
 Full-screen mask and unmask are `ESC 23 20 58` and `ESC 23 20 5F` [S].
 
 **Verified on the device [V]** (`docs/HARDWARE.md`, 2026-12-08 Mac session): double height, double width and double size; inverse;
-lining (underline: a solid line the full width of the cell, at the bottom of the cell); conceal
-(the concealed text is hidden). Reveal is untested.
+lining (underline: a solid line the full width of each cell, just under the letters, with a dark
+gap before the next row); conceal (the concealed text is hidden). Reveal is untested.
+In the photo, the **space that starts the lining zone is not underlined**; the letters after it
+are. The emulator underlines that space too. Whether the device skips the delimiter or every
+space in a lined zone is **[D]**: Test card 2 has a lined line with spaces inside it.
 
 **Blink rate [V]** (`docs/HARDWARE.md`, 2026-12-08 Mac session): a blinking character is shown for **1 s**, then hidden for
 **1 s** (a 2 s period). The designer hides it by drawing its foreground in the background colour,

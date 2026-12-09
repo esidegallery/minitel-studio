@@ -31,6 +31,7 @@ from minitel_studio.videotex.codes import (
     MOSAIC_BLOCK_HEIGHTS,
     MOSAIC_BLOCK_WIDTH,
     STATUS_ROW,
+    UNDERLINE_ROW,
     Colour,
     Size,
 )
@@ -139,7 +140,7 @@ def _glyph_pixels(cell: Cell, wf: int = 1, hf: int = 1) -> list[list[bool]]:
     """The cell's glyph as a (10*hf) x (8*wf) grid of booleans, underline included."""
     rows = list(bitmap(cell.ch))
     if cell.underline:
-        rows[-1] = (1 << CELL_WIDTH) - 1
+        rows[UNDERLINE_ROW] = (1 << CELL_WIDTH) - 1  # PROTOCOL.md §9 [V]
     grid = []
     for bits in rows:
         line = [bool(bits & (1 << (CELL_WIDTH - 1 - x))) for x in range(CELL_WIDTH)]

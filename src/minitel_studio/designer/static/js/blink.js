@@ -1,8 +1,9 @@
 // One clock for everything that blinks: the editor canvas and the Virtual Minitel blink together.
 //
 // The phase comes from the wall clock (shown for spec.blink.shownMs, then hidden for
-// spec.blink.hiddenMs, PROTOCOL.md §9 [C]), so every view agrees on it. A single timer fires at
-// each change of phase and calls every listener; each listener redraws only its blinking cells.
+// spec.blink.hiddenMs: 1 s each, PROTOCOL.md §9 [V]), so every view agrees on it. A single timer
+// fires at each change of phase and calls every listener; each listener redraws only its
+// blinking cells.
 
 let timings = null;
 const listeners = new Set();
