@@ -17,6 +17,8 @@ venv/
 # Local configuration (copy minitel.example.toml to minitel.toml)
 minitel.toml
 
+.claude/settings.local.json
+
 # Private recordings: keep the folder, ignore its contents
 tests/fixtures/private/*
 !tests/fixtures/private/.gitkeep

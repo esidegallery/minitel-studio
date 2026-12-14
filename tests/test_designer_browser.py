@@ -276,7 +276,9 @@ async def check_send_flow(url: str) -> None:
         await page.click("#modal-ok")
         await page.wait_for("calls.includes('send')")
         await page.wait_for("(document.getElementById('modal-body').innerText || '').includes('now…')")
-        assert await page.js(MODAL_TEXT) == "Press Connexion/Fin on the Minitel now… 5"
+        # It starts at 5; a slow runner may already show 4 by the time it is read.
+        assert await page.js(MODAL_TEXT) in ("Press Connexion/Fin on the Minitel now… 5",
+                                             "Press Connexion/Fin on the Minitel now… 4")
         assert await page.js("document.getElementById('modal-ok').hidden")
         await page.wait_for("document.getElementById('modal-body').innerText.endsWith('4')", timeout=3)
         await page.key(" ")  # Space or Enter must not press Cancel
