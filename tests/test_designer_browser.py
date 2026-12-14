@@ -720,6 +720,16 @@ async def check_trace(url: str, tmp: Path) -> None:
         await reload(page)
         assert await page.js(TRACE) is None
         assert await page.js("document.getElementById('trace').hidden")
+        # Remove: gone, and the page is untouched.
+        await page.send("DOM.enable")
+        await choose_file(page, "#trace-input", wide)
+        await page.wait_for(f"{TRACE} !== null")
+        before = await page.js("minitelStudio.page()")
+        await page.click("#trace-remove")
+        assert await page.js(TRACE) is None
+        assert await page.js("document.getElementById('trace').hidden")
+        assert not await page.js("document.getElementById('trace-img').hasAttribute('src')")
+        assert await page.js("minitelStudio.page()") == before
 
         # Not an image: refused, with a message.
         await page.send("DOM.enable")
