@@ -19,7 +19,7 @@ import { Page, delimiterZone, isDelimiter, makeCell, sameCell, sameZone, zoneOf 
 import { blinkHidden, onBlink } from "./blink.js";
 import { chooseAxis, linePoints, lockToAxis } from "./lines.js";
 import { canShow, layoutPaste, pasteNotice } from "./paste.js";
-import { isMacPlatform, toolForKey, toolTitle } from "./shortcuts.js";
+import { isMacPlatform, isTraceKey, keyLabel, TRACE_KEY, toolForKey, toolTitle } from "./shortcuts.js";
 import { isTraceImage, traceGeometry } from "./trace.js";
 
 const $ = (id) => document.getElementById(id);
@@ -463,6 +463,7 @@ function labelTools() {
     const description = button.title.slice(button.title.indexOf(":") + 1).trim();
     button.title = toolTitle(name, button.dataset.tool, description, mac);
   }
+  $("trace-show-label").title = `Show or hide the tracing image (${keyLabel(TRACE_KEY, mac)})`;
 }
 
 function setTool(tool) {
@@ -928,6 +929,14 @@ function keyDown(event) {
     if (target !== $("canvas-wrap")) focusPage();
     return;
   }
+  // Alt+O (⌥O) shows or hides the tracing image, by the same rules.
+  if (isTraceKey(event)) {
+    if (target === $("page-name") || !$("modal").hidden) return;
+    event.preventDefault();
+    toggleTrace();
+    if (target !== $("canvas-wrap")) focusPage();
+    return;
+  }
   const typing = !keyForPage(target);
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key;
@@ -1233,6 +1242,17 @@ function updateTraceUi() {
   $("trace-opacity-value").textContent = `${view.opacity}%`;
   $("trace-blend").value = view.blend;
   $("trace-summary").textContent = loaded ? `· ${state.trace.name}${view.shown ? "" : " (hidden)"}` : "";
+}
+
+// Alt+O: the Show checkbox, from the keyboard.
+function toggleTrace() {
+  if (!state.trace) {
+    toast("No trace image loaded");
+    return;
+  }
+  state.traceView.shown = !state.traceView.shown;
+  updateTraceUi();
+  layoutTrace();
 }
 
 function bindTrace() {

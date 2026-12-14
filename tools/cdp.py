@@ -184,7 +184,9 @@ class Cdp:
 
     async def click(self, selector: str) -> None:
         """A real mouse click in the middle of the element (unlike element.click() in JS, this
-        moves keyboard focus the way a user's click does)."""
+        moves keyboard focus the way a user's click does). Scrolled into view first, as a user
+        would (the side panel scrolls on its own)."""
+        await self.js(f"document.querySelector({json.dumps(selector)}).scrollIntoView({{block: 'nearest'}})")
         r = await self.rect(selector)
         x, y = r["x"] + r["width"] / 2, r["y"] + r["height"] / 2
         await self.mouse("mousePressed", x, y)

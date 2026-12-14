@@ -149,6 +149,8 @@ Pictures in [`docs/hardware/2026-12-08/`](hardware/2026-12-08/):
 - [ ] **Safari:** open Trace image, Load image… a photo (JPEG or PNG, also one from the iPhone if
       it is a JPEG). Then drag a picture from Finder onto the page. Opacity and each blend mode
       change the picture; the grid stays visible; drawing over it works.
+- [ ] **⌥O** hides and shows the picture, the Show box follows, and nothing is typed on the page.
+      Safari and Chrome. With no picture loaded, ⌥O only says "No trace image loaded".
 - [ ] Reload the page (⌘R): the picture is gone.
 
 ### Round 2 checks (Test card 2)
