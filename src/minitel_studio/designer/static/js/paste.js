@@ -88,13 +88,15 @@ function tokens(units) {
   return out;
 }
 
-// Lay out `text` from (row, col). Lines wrap at word boundaries back to `col`; a word longer than
-// the space from `col` to the last column is split; "\n" or "\r\n" starts a new row at `col`; a
-// tab moves to the next multiple of 4 columns from `col`. A double-width character takes two
-// columns, and with double height each row takes two. What does not fit by the last row is
-// dropped and counted.
+// Lay out `text` from (row, col). With `wrapWords` (the default, "Wrap whole words" in the
+// editor), lines wrap at word boundaries back to `col`, and a word longer than the space from
+// `col` to the last column is split. Without it, lines break exactly at the last column, even in
+// the middle of a word, and every character goes in the next cell, spaces included. Either way,
+// "\n" or "\r\n" starts a new row at `col`, and a tab moves to the next multiple of 4 columns
+// from `col`. A double-width character takes two columns, and with double height each row takes
+// two. What does not fit by the last row is dropped and counted.
 // Returns {cells: [{row, col, ch} | {row, col, box: true}], replaced, unsupported, dropped, end}.
-export function layoutPaste(spec, text, { row, col, wide = false, tall = false }) {
+export function layoutPaste(spec, text, { row, col, wide = false, tall = false, wrapWords = true }) {
   const g = spec.geometry;
   const avail = g.lastCol - col + 1;
   const w = Math.min(wide ? 2 : 1, avail);
@@ -127,6 +129,19 @@ export function layoutPaste(spec, text, { row, col, wide = false, tall = false }
     if (i > 0) {
       newRow();
       if (r <= g.lastRow) end = { row: r, col };
+    }
+    if (!wrapWords) {
+      // Exactly as typed: each unit in the next cell, a new row when this one is full.
+      for (const u of lineUnits(spec, line, counts)) {
+        if (u.tab) {
+          const stop = Math.min(avail, (Math.floor(x / TAB_STOP) + 1) * TAB_STOP);
+          while (x + w <= stop) put({ ch: " " });
+          continue;
+        }
+        if (x + w > avail) newRow();
+        put(u);
+      }
+      return;
     }
     let gap = 0; // columns of pending space
     for (const t of tokens(lineUnits(spec, line, counts))) {

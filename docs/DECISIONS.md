@@ -717,3 +717,17 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   buffer costs nothing (`wait_sent` already allows for it). The Mac's Core Audio "high" value is
   kept if it is larger. Sending under WASAPI still needs checking on the Minitel (HARDWARE.md).
 
+## 2026-12-14: Paste with "Wrap whole words" off: every character in the next cell
+- **Decision:** the Text tool's panel has **Wrap whole words**, on by default and remembered by
+  each browser (`localStorage`; if storage is blocked, the setting lasts until a reload). On, paste
+  works as before. Off, `layoutPaste` puts each character in the next cell and starts a new row
+  (at the caret's column) only when the row is full, so words break mid-word at column 40.
+  Spaces are kept as typed, including one that lands at the start of a row; a tab still moves to
+  the next stop of 4 columns, but never past column 40. Newlines start a new row in both modes.
+  **Home** and **End** move the caret to column 1 or 40 of its row, and Enter then comes back to
+  that column, as it does after the arrow keys.
+- **Options considered:** drop spaces at a break, as word wrap does; store the setting in the
+  per-user settings file (settings.py).
+- **Why:** off is for text whose layout matters (a pasted table or a line of characters), so it
+  places exactly what was pasted. It is a preference of the person at that browser, like the
+  zoom, and the editor needs it before the server has answered, so `localStorage` is enough.

@@ -295,3 +295,42 @@ def test_paste_notice(tmp_path: Path) -> None:
         "Pasted: 1 character replaced, 2 unsupported (shown as dotted boxes); "
         "1 character did not fit (past row 24) and was dropped.",
     ]
+
+
+# --- paste.js with "Wrap whole words" off: break exactly at column 40 ----------------------------
+
+
+def test_paste_without_word_wrap_breaks_exactly_at_the_last_column(tmp_path: Path) -> None:
+    prose, long_word, lines = paste(
+        tmp_path, ["the quick brown fox jumps", "A" * 25, "abcdefghijkl\nmn\r\nop"],
+        row=2, col=31, wrapWords=False)  # 10 columns: 31-40
+    # Mid-word breaks, and the space at a break goes in the next cell, as typed.
+    assert rows_of(prose) == {2: "the quick ", 3: "brown fox ", 4: "jumps"}
+    assert rows_of(long_word) == {2: "A" * 10, 3: "A" * 10, 4: "A" * 5}
+    # Every wrapped line continues at the caret's column; newlines still start a new line.
+    assert rows_of(lines) == {2: "abcdefghij", 3: "kl", 4: "mn", 5: "op"}
+    for result in (prose, long_word, lines):
+        assert min(c["col"] for c in result["cells"]) == 31
+        assert max(c["col"] for c in result["cells"]) == 40
+    assert lines["end"] == {"row": 5, "col": 33}
+
+
+def test_paste_with_and_without_word_wrap_differ_only_in_where_lines_break(tmp_path: Path) -> None:
+    text = "Minitel Studio pastes this sentence at the caret."
+    words, exact = (paste(tmp_path, [text], row=5, col=1, wrapWords=flag)[0] for flag in (True, False))
+    assert rows_of(words) == {5: "Minitel Studio pastes this sentence at", 6: "the caret."}
+    assert rows_of(exact) == {5: "Minitel Studio pastes this sentence at t", 6: "he caret."}
+    # A long word at the end of the last row: both drop what does not fit, and count it.
+    a, b = (paste(tmp_path, ["x " * 18 + "abcdefghij"], row=24, col=1, wrapWords=flag)[0]
+            for flag in (True, False))
+    assert a["dropped"] == 10 and rows_of(a) == {24: "x " * 17 + "x"}
+    assert b["dropped"] == 6 and rows_of(b)[24].endswith("x abcd")
+
+
+def test_paste_without_word_wrap_double_width_and_tabs(tmp_path: Path) -> None:
+    wide, tabs = paste(tmp_path, ["abcdefg", "a\tb\tc"], row=3, col=35, wrapWords=False)  # 6 columns
+    assert [(c["row"], c["col"], c["ch"]) for c in paste(tmp_path, ["abcd"], row=3, col=35,
+                                                            wrapWords=False, wide=True)[0]["cells"]] == [
+        (3, 35, "a"), (3, 37, "b"), (3, 39, "c"), (4, 35, "d")]
+    assert rows_of(wide) == {3: "abcdef", 4: "g"}
+    assert rows_of(tabs) == {3: "a   b ", 4: "c"}  # stops at 4 from the caret, then the row's end

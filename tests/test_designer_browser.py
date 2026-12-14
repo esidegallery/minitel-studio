@@ -89,6 +89,15 @@ async def ready(page: cdp.Cdp) -> None:
     await page.wait_for("window.minitelStudio !== undefined")
 
 
+async def reload(page: cdp.Cdp) -> None:
+    """Reload the editor, as the user would (after New, so no unsaved-changes prompt blocks it)."""
+    await page.js("window.confirm = () => true; document.getElementById('btn-new').click();"
+                  " window.beforeReload = true")
+    await page.send("Page.reload", ignoreCache=True)
+    await page.wait_for("!window.beforeReload && window.minitelStudio !== undefined"
+                        " && document.querySelectorAll('.glyph').length > 64")
+
+
 async def check_typing_carries_on(url: str) -> None:
     """Clicks in the side panel must not stop typing, and Space or Enter must type into the
     page, never click the checkbox or button again. Real mouse clicks and key presses."""
@@ -386,6 +395,66 @@ async def check_paste(url: str) -> None:
         assert not page.exceptions, page.exceptions
 
 
+# --- Round 3, part 2: Home and End, and "Wrap whole words" -------------------------------------
+
+WRAP = "document.getElementById('wrap-words')"
+
+
+async def check_text_tool(url: str) -> None:
+    async with cdp.browser(BROWSER, url) as page:
+        await ready(page)
+        await page.js(WATCH_PASTES)
+        # The Text tool's panel, with "Wrap whole words" on by default and a tooltip.
+        assert await page.js("!document.getElementById('text-panel').hidden")
+        assert await page.js(f"{WRAP}.checked")
+        tip = await page.js(f"{WRAP}.closest('label').title")
+        assert "On: lines break at a space" in tip and "Off: lines break exactly at column 40" in tip
+        await page.click("[data-tool=brush]")
+        assert await page.js("document.getElementById('text-panel').hidden")
+        await page.click("[data-tool=text]")
+
+        # Home and End: column 1 and column 40 of the caret's row.
+        await click_cell(page, 7, 12)
+        await page.key("End")
+        assert await page.js("minitelStudio.caret()") == {"row": 7, "col": 40, "startCol": 40}
+        await page.key("X")
+        assert (await page.js(ROW_TEXT % 7))[39] == "X"
+        await page.key("Home")
+        assert await page.js("minitelStudio.caret()") == {"row": 7, "col": 1, "startCol": 1}
+        await page.key("Y")
+        assert (await page.js(ROW_TEXT % 7))[0] == "Y"
+        await page.key("Enter")  # Enter comes back to the column Home went to
+        assert (await page.js("minitelStudio.caret()"))["col"] == 1
+
+        # On: whole words. Off: exactly at column 40, mid-word, from the caret's column.
+        text = "Minitel Studio pastes this sentence at the caret."
+        await click_cell(page, 10, 1)
+        await paste_text(page, text)
+        assert (await page.js(ROW_TEXT % 10)).rstrip() == "Minitel Studio pastes this sentence at"
+        assert (await page.js(ROW_TEXT % 11)).rstrip() == "the caret."
+        await page.click("#wrap-words")
+        assert not await page.js(f"{WRAP}.checked")
+        assert await page.js("document.activeElement.id") == "canvas-wrap"
+        await click_cell(page, 13, 1)
+        await paste_text(page, text)
+        assert await page.js(ROW_TEXT % 13) == "Minitel Studio pastes this sentence at t"
+        assert (await page.js(ROW_TEXT % 14)).rstrip() == "he caret."
+        await click_cell(page, 16, 31)
+        await paste_text(page, "abcdefghijklmn\nop")
+        assert (await page.js(ROW_TEXT % 16))[30:] == "abcdefghij"
+        assert (await page.js(ROW_TEXT % 17))[30:34] == "klmn"
+        assert (await page.js(ROW_TEXT % 18))[30:32] == "op"
+
+        # The setting is remembered by this browser, across a reload.
+        await reload(page)
+        await ready(page)
+        assert not await page.js(f"{WRAP}.checked")
+        await page.click("#wrap-words")
+        await reload(page)
+        assert await page.js(f"{WRAP}.checked")
+        assert not page.exceptions, page.exceptions
+
+
 def page_pixels(layers: dict) -> set[tuple[int, int]]:
     """The mosaic pixels (80 x 72) that are on, from the page's layers."""
     on = set()
@@ -581,3 +650,7 @@ def test_paste_converts_wraps_and_is_one_undo_step(tmp_path: Path) -> None:
 
 def test_character_brush_and_shift_lines(tmp_path: Path) -> None:
     run_in_designer(tmp_path, check_brushes)
+
+
+def test_home_end_and_wrap_whole_words(tmp_path: Path) -> None:
+    run_in_designer(tmp_path, check_text_tool)

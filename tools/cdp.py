@@ -160,7 +160,7 @@ class Cdp:
         ``phases=("keyDown",)`` holds a key (such as "Shift") down until a later ("keyUp",)."""
         named = {"Enter": (13, "Enter", "\r"), "Backspace": (8, "Backspace", ""),
                  " ": (32, "Space", " "), "Escape": (27, "Escape", ""), "Tab": (9, "Tab", ""),
-                 "Shift": (16, "ShiftLeft", "")}
+                 "Shift": (16, "ShiftLeft", ""), "Home": (36, "Home", ""), "End": (35, "End", "")}
         if key in named:
             vk, code, text = named[key]
         elif len(key) == 1 and key.isascii() and key.isalnum():

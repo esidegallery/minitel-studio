@@ -29,11 +29,13 @@ const FULL_BLOCK = 63; // mosaic bits: every block set
 const BRUSHES = new Set(["brush", "charbrush"]);
 const PASTE_WAIT_MS = 1000; // how long the paste sink keeps focus if no paste comes
 const BRUSH_TILE_SCALE = 4;
+const WRAP_WORDS_KEY = "minitelStudio.wrapWords"; // localStorage: "0" when "Wrap whole words" is off
 
 const LINE_HINT = " Shift+click draws a line from the last point; Shift+drag keeps to a row or column.";
 const HINTS = {
-  text: "Click a cell to place the caret, then type or paste (Ctrl/Cmd+V). Arrows move, Backspace deletes, " +
-    "Enter starts the next line. A background colour starts at a space: the cell before the text takes the colour too.",
+  text: "Click a cell to place the caret, then type or paste (Ctrl/Cmd+V). Arrows move, Home and End go to " +
+    "columns 1 and 40, Backspace deletes, Enter starts the next line. A background colour starts at a space: " +
+    "the cell before the text takes the colour too.",
   brush: "Draw mosaic pixels (80 × 72). Left button draws, right button or Alt erases." + LINE_HINT,
   charbrush: "Paint whole cells with the brush character. Type a key or click a tile to choose it. " +
     "Left button paints, right button or Alt erases." + LINE_HINT,
@@ -57,6 +59,7 @@ const state = {
   lastPoint: { brush: null, charbrush: null }, // where each brush last painted, for Shift+click
   shift: false, // Shift is held: show the line a Shift+click would draw
   caret: null, // {row, col, startCol}
+  wrapWords: true, // paste: wrap at word boundaries ("Wrap whole words"), else exactly at column 40
   hover: null,
   zoom: 2,
   vmScale: 2,
@@ -85,6 +88,8 @@ async function start() {
   state.bg = spec.defaults.bg;
   $("st-version").textContent = `v${spec.version}`;
   document.title = `Minitel Studio ${spec.version}`;
+  state.wrapWords = readSetting(WRAP_WORDS_KEY) !== "0";
+  $("wrap-words").checked = state.wrapWords;
   buildSwatches();
   buildGlyphPalettes();
   updatePanel(); // paints the swatches and every palette tile, now that they all exist
@@ -106,6 +111,7 @@ async function start() {
     brush: () => ({ ...state.brush }),
     undoDepth: () => state.undo.length,
     pasteArms: () => pasteArms,
+    tool: () => state.tool,
   };
 }
 
@@ -444,6 +450,7 @@ function setTool(tool) {
   $("tool-hint").textContent = HINTS[tool];
   const brush = tool === "charbrush";
   $("brush-panel").hidden = !brush;
+  $("text-panel").hidden = tool !== "text";
   // The Character brush paints single-size cells: the double-size toggles do not apply.
   for (const id of ["attr-dh", "attr-dw"]) $(id).disabled = brush;
   for (const small of document.querySelectorAll(".palette-action")) {
@@ -619,7 +626,7 @@ function onPaste(event) {
 // Paste at the caret with the current attributes, as one undo step (paste.js does the rest).
 function pasteText(text) {
   const { row, col } = state.caret;
-  const result = layoutPaste(spec, text, { row, col, wide: state.dw, tall: state.dh });
+  const result = layoutPaste(spec, text, { row, col, wide: state.dw, tall: state.dh, wrapWords: state.wrapWords });
   edit(() => {
     for (const c of result.cells) {
       if (c.box) {
@@ -681,6 +688,13 @@ function moveCaret(dr, dc) {
   c.row = Math.max(g.firstRow, Math.min(g.lastRow, c.row + dr));
   c.col = Math.max(g.firstCol, Math.min(g.lastCol, c.col + dc));
   if (dc !== 0) c.startCol = c.col;
+  draw();
+}
+
+// Home and End: column 1 or column 40 of the caret's row (also where Enter comes back to).
+function caretToColumn(col) {
+  state.caret.col = col;
+  state.caret.startCol = col;
   draw();
 }
 
@@ -923,6 +937,8 @@ function keyDown(event) {
     case "ArrowRight": moveCaret(0, 1); break;
     case "ArrowUp": moveCaret(-1, 0); break;
     case "ArrowDown": moveCaret(1, 0); break;
+    case "Home": caretToColumn(spec.geometry.firstCol); break;
+    case "End": caretToColumn(spec.geometry.lastCol); break;
     case "Backspace": backspace(false); break;
     case "Delete": backspace(true); break;
     case "Enter": newline(); break;
@@ -1523,6 +1539,24 @@ function ask(title, html, withCancel = true, okLabel = "OK") {
   });
 }
 
+// A per-browser setting (localStorage). Private browsing or a blocked storage must never stop
+// the editor, so failures mean "not set" or "not saved".
+function readSetting(key) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeSetting(key, value) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // not saved: the setting lasts until the page is reloaded
+  }
+}
+
 let toastTimer = null;
 // A message at the bottom. Errors, and notices worth reading (`long`), stay up longer.
 function toast(message, isError = false, long = false) {
@@ -1573,6 +1607,10 @@ function bindUi() {
     placeVirtualMinitel();
   });
   $("grid").addEventListener("change", (e) => { state.grid = e.target.checked; draw(); });
+  $("wrap-words").addEventListener("change", (e) => {
+    state.wrapWords = e.target.checked;
+    writeSetting(WRAP_WORDS_KEY, state.wrapWords ? "1" : "0");
+  });
   $("greyscale").addEventListener("change", (e) => {
     state.grey = e.target.checked;
     updatePanel();

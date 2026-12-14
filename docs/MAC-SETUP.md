@@ -71,7 +71,8 @@ In the editor's bottom bar, **Audio:** names the sound card Minitel Studio sends
 - Draw with the **Mosaic brush** (left button draws, right button or Alt erases), or pick the
   **Text** tool, click on the page and type. Choose colours on the right.
 - With the Text tool you can also **paste** text (⌘V). It wraps to fit, and characters the
-  Minitel does not have are changed (€ becomes EUR) or shown as a dotted box.
+  Minitel does not have are changed (€ becomes EUR) or shown as a dotted box. Untick **Wrap
+  whole words** (on the right) to break lines exactly at column 40 instead.
 - The **Character brush** paints whole squares with one character: type a key or click a
   character on the right to choose it.
 - With either brush, hold **Shift** and click to draw a straight line from the last point.

@@ -63,6 +63,12 @@
     </section>
 
     <aside class="side">
+      <section id="text-panel" class="text-panel" hidden>
+        <h3>Text</h3>
+        <label title="When you paste text that is too long for the row.&#10;On: lines break at a space, so words stay whole (a word longer than the row is still split).&#10;Off: lines break exactly at column 40, even in the middle of a word; every character, spaces included, goes in the next cell.&#10;Either way, the next line starts at the caret's column, and line breaks in the text start a new line.">
+          <input type="checkbox" id="wrap-words" checked> Wrap whole words</label>
+        <p class="note">When pasting: off breaks lines exactly at column 40.</p>
+      </section>
       <section id="brush-panel" class="brush-panel" hidden>
         <h3>Character brush</h3>
         <div class="brush-row">
