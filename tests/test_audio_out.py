@@ -14,13 +14,14 @@ from minitel_studio.config import AudioConfig, ModemConfig
 from minitel_studio.transport import audio_out
 from minitel_studio.transport.audio_out import Sender, State
 from minitel_studio.transport.devices import (
-    CARD_NOT_FOUND,
+    NO_CHOICE,
+    NO_OUTPUTS,
     USB_CARD_NAME,
     AudioUnavailable,
-    CardNotFound,
     Device,
     DeviceSnapshot,
     HostApi,
+    NeedsChoice,
     choose_output,
     format_devices,
     name_matches,
@@ -49,20 +50,27 @@ WINDOWS = DeviceSnapshot(
 )
 
 
-def test_usb_card_is_found_even_with_an_mme_cut_name() -> None:
-    choice = choose_output(WINDOWS, None)
-    assert choice.device.index == 3  # the first match, in PortAudio's order (MME first)
+def test_usb_card_is_found_under_wasapi_first() -> None:
+    choice = choose_output(WINDOWS, None, platform="win32")
+    assert choice.device.index == 5  # WASAPI is searched first on Windows (DECISIONS.md)
     assert choice.why == "USB card"
+    assert choice.name() == "Headphones (USB PnP Sound Device) (Windows WASAPI, #5)"
+
+
+def test_usb_card_is_found_even_with_an_mme_cut_name() -> None:
+    choice = choose_output(WINDOWS, None, host_api="MME", platform="win32")
     assert choice.name() == "Headphones (USB PnP Sound Devic (MME, #3)"
 
 
 def test_host_api_setting_narrows_the_choice() -> None:
-    assert choose_output(WINDOWS, None, host_api="wasapi").device.index == 5
+    assert choose_output(WINDOWS, None, host_api="wasapi", platform="win32").device.index == 5
+    assert choose_output(WINDOWS, None, host_api="mme", platform="win32").device.index == 3
 
 
 def test_config_index_or_name_wins() -> None:
-    assert choose_output(WINDOWS, 2).why == "config"
-    assert choose_output(WINDOWS, "realtek").device.index == 2
+    assert choose_output(WINDOWS, 2, platform="win32").why == "config"
+    assert choose_output(WINDOWS, "realtek", platform="win32").device.index == 4  # WASAPI first
+    assert choose_output(WINDOWS, "realtek", host_api="MME", platform="win32").device.index == 2
     with pytest.raises(AudioUnavailable, match="not an output device"):
         choose_output(WINDOWS, 1)  # a microphone
     with pytest.raises(AudioUnavailable, match="No output device matches"):
@@ -75,17 +83,19 @@ def test_never_falls_back_to_the_default_output() -> None:
         devices=[d for d in WINDOWS.devices if "USB" not in d.name],
         default_output=2,
     )
-    with pytest.raises(CardNotFound) as caught:
+    with pytest.raises(NeedsChoice) as caught:
         choose_output(snapshot, None)
     assert str(caught.value) == (
-        "Sound card not found: plug in the USB sound card (USB PnP Sound Device), then try again."
+        "No sound card is chosen for the Minitel, and no USB PnP Sound Device is plugged in. "
+        "Choose the output wired to the Minitel."
     )
+    assert caught.value.missing is None
     # Set explicitly, any output may be used.
-    assert choose_output(snapshot, "realtek").device.index == 2
+    assert choose_output(snapshot, "realtek", platform="linux").device.index == 2
 
 
 def test_no_outputs_at_all() -> None:
-    with pytest.raises(CardNotFound):
+    with pytest.raises(NeedsChoice, match=NO_OUTPUTS):
         choose_output(DeviceSnapshot(host_apis=[], devices=[]), None)
     with pytest.raises(AudioUnavailable, match="No audio output"):
         choose_output(DeviceSnapshot(host_apis=[], devices=[]), "anything")
@@ -106,11 +116,12 @@ def test_name_matches(name: str, matches: bool) -> None:
 
 
 def test_device_list_marks_the_minitel_output() -> None:
-    choice = choose_output(WINDOWS, None)
+    choice = choose_output(WINDOWS, None, platform="win32")
     text = format_devices(WINDOWS, platform="win32", chosen=choice)
-    line = next(ln for ln in text.splitlines() if ln.strip().startswith("3 "))
+    line = next(ln for ln in text.splitlines() if ln.strip().startswith("5 "))
     assert "MINITEL OUTPUT" in line
-    assert "Minitel output (USB card): Headphones (USB PnP Sound Devic (MME, #3)" in text
+    assert ("Minitel output (USB card): Headphones (USB PnP Sound Device) (Windows WASAPI, #5)"
+            in text)
     text = format_devices(WINDOWS, platform="win32", chosen_error="No device.")
     assert "Minitel output: none. No device." in text
 
@@ -237,7 +248,7 @@ def test_a_card_plugged_in_later_is_found_on_the_next_send() -> None:
     sd.unplug(USB_CARD_NAME)
     sd._initialize()  # PortAudio started without the card
     sender, _ = make_sender(sd)
-    with pytest.raises(CardNotFound, match="plug in the USB sound card"):
+    with pytest.raises(NeedsChoice, match=NO_CHOICE):
         sender.send(b"A")
     assert sd.streams == []  # nothing played through the speakers
     sd.plug(_dev(3, USB_CARD_NAME, 1, 2, 48000.0))  # plugged in while the app runs
@@ -327,7 +338,7 @@ def _play_in_background(sd: FakeSoundDevice):
     return stop, thread
 
 
-def test_mts_send_refuses_without_the_card(
+def test_mts_send_without_a_choice_lists_the_outputs(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     sd = FakeSoundDevice()
@@ -337,8 +348,14 @@ def test_mts_send_refuses_without_the_card(
     page = tmp_path / "p.vdt"
     page.write_bytes(b"\x0cHi")
     assert cli.main(["send", str(page)]) == cli.EXIT_FAILURE
-    assert CARD_NOT_FOUND in capsys.readouterr().err
-    assert sd.streams == []
+    err = capsys.readouterr().err
+    assert f"mts send: {NO_CHOICE}" in err
+    assert "Output devices" in err
+    assert "\n      1  MacBook Air Speakers (Core Audio)   <- system default\n" in err
+    assert "MacBook Air Microphone" not in err  # an input only
+    assert f"mts send {page} --device 1" in err
+    assert "click Audio in the status bar" in err
+    assert sd.streams == []  # nothing was played
 
 
 def test_mts_send_device_option(

@@ -12,9 +12,10 @@
 # Which devices to use, from the list printed by `mts devices`. Each can be:
 #   - an index, e.g.  device_in = 3   (indexes can change when you plug things in), or
 #   - part of the device name, matched case-insensitively, e.g.  "USB Audio Device".
-# Leave device_in out to use the system default input. Leave device_out out to use the USB
-# sound card ("USB PnP Sound Device"): without it, Send to Minitel and `mts send` refuse to play
-# rather than use the computer's speakers. Set device_out to use another output on purpose.
+# Leave device_in out to use the system default input. Leave device_out out to use the output
+# chosen in the editor (click Audio in its status bar), else a "USB PnP Sound Device" if one is
+# plugged in; otherwise the editor asks, and `mts send` lists the outputs. The computer's own
+# speakers are never used unless you choose them. Setting device_out overrides the editor.
 #
 # A USB sound card with separate mic and headphone jacks often appears as TWO devices,
 # one input and one output (on Windows: "Microphone (USB Audio Device)" and

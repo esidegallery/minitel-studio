@@ -19,6 +19,8 @@ import { Page, delimiterZone, isDelimiter, makeCell, sameCell, sameZone, zoneOf 
 import { blinkHidden, onBlink } from "./blink.js";
 import { chooseAxis, linePoints, lockToAxis } from "./lines.js";
 import { canShow, layoutPaste, pasteNotice } from "./paste.js";
+import { isMacPlatform, toolForKey, toolTitle } from "./shortcuts.js";
+import { isTraceImage, traceGeometry } from "./trace.js";
 
 const $ = (id) => document.getElementById(id);
 const UNDO_LIMIT = 200;
@@ -29,11 +31,13 @@ const FULL_BLOCK = 63; // mosaic bits: every block set
 const BRUSHES = new Set(["brush", "charbrush"]);
 const PASTE_WAIT_MS = 1000; // how long the paste sink keeps focus if no paste comes
 const BRUSH_TILE_SCALE = 4;
+const WRAP_WORDS_KEY = "minitelStudio.wrapWords"; // localStorage: "0" when "Wrap whole words" is off
 
 const LINE_HINT = " Shift+click draws a line from the last point; Shift+drag keeps to a row or column.";
 const HINTS = {
-  text: "Click a cell to place the caret, then type or paste (Ctrl/Cmd+V). Arrows move, Backspace deletes, " +
-    "Enter starts the next line. A background colour starts at a space: the cell before the text takes the colour too.",
+  text: "Click a cell to place the caret, then type or paste (Ctrl/Cmd+V). Arrows move, Home and End go to " +
+    "columns 1 and 40, Backspace deletes, Enter starts the next line. A background colour starts at a space: " +
+    "the cell before the text takes the colour too.",
   brush: "Draw mosaic pixels (80 × 72). Left button draws, right button or Alt erases." + LINE_HINT,
   charbrush: "Paint whole cells with the brush character. Type a key or click a tile to choose it. " +
     "Left button paints, right button or Alt erases." + LINE_HINT,
@@ -57,6 +61,11 @@ const state = {
   lastPoint: { brush: null, charbrush: null }, // where each brush last painted, for Shift+click
   shift: false, // Shift is held: show the line a Shift+click would draw
   caret: null, // {row, col, startCol}
+  wrapWords: true, // paste: wrap at word boundaries ("Wrap whole words"), else exactly at column 40
+  // The tracing image: {url, name, width, height} while one is loaded, kept only in this page
+  // (an object URL). Never part of the page, so never saved, sent, compiled or exported.
+  trace: null,
+  traceView: { shown: true, fit: "fit", opacity: 50, blend: "normal" },
   hover: null,
   zoom: 2,
   vmScale: 2,
@@ -85,6 +94,9 @@ async function start() {
   state.bg = spec.defaults.bg;
   $("st-version").textContent = `v${spec.version}`;
   document.title = `Minitel Studio ${spec.version}`;
+  state.wrapWords = readSetting(WRAP_WORDS_KEY) !== "0";
+  $("wrap-words").checked = state.wrapWords;
+  labelTools();
   buildSwatches();
   buildGlyphPalettes();
   updatePanel(); // paints the swatches and every palette tile, now that they all exist
@@ -106,6 +118,9 @@ async function start() {
     brush: () => ({ ...state.brush }),
     undoDepth: () => state.undo.length,
     pasteArms: () => pasteArms,
+    tool: () => state.tool,
+    trace: () => state.trace && { name: state.trace.name, width: state.trace.width,
+      height: state.trace.height, ...state.traceView },
   };
 }
 
@@ -161,9 +176,11 @@ function cellPixels() {
 
 function resizeCanvas() {
   const g = spec.geometry;
-  const canvas = $("canvas");
-  canvas.width = g.cols * g.cellWidth * state.zoom;
-  canvas.height = g.rows * g.cellHeight * state.zoom; // row 0 strip + 24 page rows
+  for (const canvas of [$("canvas"), $("marks")]) {
+    canvas.width = g.cols * g.cellWidth * state.zoom;
+    canvas.height = g.rows * g.cellHeight * state.zoom; // row 0 strip + 24 page rows
+  }
+  layoutTrace();
   draw();
 }
 
@@ -182,7 +199,7 @@ function draw() {
   // The page, drawn exactly as the Minitel would (concealed cells shown, for editing).
   blit(ctx, pageImage(), 0, ch, state.zoom);
   state.blinkCells = blinkingCells(spec, page.cells, g.firstRow);
-  drawOverlays(ctx);
+  drawMarks();
 }
 
 function pageImage() {
@@ -190,7 +207,7 @@ function pageImage() {
     { grey: state.grey, reveal: true, blinkHidden: blinkHidden(spec) });
 }
 
-// At each blink, redraw only the cells that blink (and the grid, caret and marks over them).
+// At each blink, redraw only the cells that blink. The marks are on their own canvas, above.
 function blinkEditor() {
   if (!state.blinkCells.length) return;
   const ctx = $("canvas").getContext("2d");
@@ -198,14 +215,16 @@ function blinkEditor() {
   ctx.save();
   clipToCells(ctx, state.blinkCells, 0, ch, state.zoom, spec.geometry.firstRow);
   blit(ctx, pageImage(), 0, ch, state.zoom);
-  drawOverlays(ctx);
   ctx.restore();
 }
 
-// The grid, warning marks, hover outline and caret, over the page.
-function drawOverlays(ctx) {
+// The grid, warning marks, hover outline, line preview and caret, on the #marks canvas: above
+// the page and the tracing image, so they stay visible whatever the image looks like.
+function drawMarks() {
   const g = spec.geometry;
-  const canvas = $("canvas");
+  const canvas = $("marks");
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
   const [cw, ch] = cellPixels();
   if (state.grid) {
     ctx.strokeStyle = "rgba(120, 160, 255, 0.25)";
@@ -436,6 +455,16 @@ function drawBrushTile() {
 
 // --- tools ----------------------------------------------------------------------------------
 
+// Each tool button's tooltip starts with its shortcut: "Text (Alt+T): …", or "Text (⌥T): …" on a Mac.
+function labelTools() {
+  const mac = isMacPlatform(navigator.userAgentData?.platform || navigator.platform);
+  for (const button of document.querySelectorAll("[data-tool]")) {
+    const name = button.querySelector("span").textContent;
+    const description = button.title.slice(button.title.indexOf(":") + 1).trim();
+    button.title = toolTitle(name, button.dataset.tool, description, mac);
+  }
+}
+
 function setTool(tool) {
   state.tool = tool;
   for (const button of document.querySelectorAll("[data-tool]")) {
@@ -444,6 +473,7 @@ function setTool(tool) {
   $("tool-hint").textContent = HINTS[tool];
   const brush = tool === "charbrush";
   $("brush-panel").hidden = !brush;
+  $("text-panel").hidden = tool !== "text";
   // The Character brush paints single-size cells: the double-size toggles do not apply.
   for (const id of ["attr-dh", "attr-dw"]) $(id).disabled = brush;
   for (const small of document.querySelectorAll(".palette-action")) {
@@ -619,7 +649,7 @@ function onPaste(event) {
 // Paste at the caret with the current attributes, as one undo step (paste.js does the rest).
 function pasteText(text) {
   const { row, col } = state.caret;
-  const result = layoutPaste(spec, text, { row, col, wide: state.dw, tall: state.dh });
+  const result = layoutPaste(spec, text, { row, col, wide: state.dw, tall: state.dh, wrapWords: state.wrapWords });
   edit(() => {
     for (const c of result.cells) {
       if (c.box) {
@@ -681,6 +711,13 @@ function moveCaret(dr, dc) {
   c.row = Math.max(g.firstRow, Math.min(g.lastRow, c.row + dr));
   c.col = Math.max(g.firstCol, Math.min(g.lastCol, c.col + dc));
   if (dc !== 0) c.startCol = c.col;
+  draw();
+}
+
+// Home and End: column 1 or column 40 of the caret's row (also where Enter comes back to).
+function caretToColumn(col) {
+  state.caret.col = col;
+  state.caret.startCol = col;
   draw();
 }
 
@@ -806,7 +843,7 @@ function pointerMove(event) {
     ? `row ${at.row}, column ${at.col}` + (state.tool === "brush" ? ` · pixel ${at.mx}, ${at.my}` : "")
     : "";
   if (stroke && at && event.buttons) strokeAt(at, event);
-  else draw();
+  else drawMarks(); // only the hover outline and line preview move
 }
 
 // Copy a cell's colours and attributes. With Alt, also take its character as the Character
@@ -880,12 +917,23 @@ function keyForPage(target) {
 
 function keyDown(event) {
   const target = event.target;
+  // Alt+letter (⌥+letter on a Mac) chooses a tool, whatever has focus, except the page name
+  // (and an open dialog). It never types, never changes the Character brush, and the browser
+  // must not act on it either (Alt+E and Alt+F open Edge's and Chrome's menu).
+  const shortcut = toolForKey(event);
+  if (shortcut) {
+    if (target === $("page-name") || !$("modal").hidden) return;
+    event.preventDefault();
+    if (state.tool !== shortcut) setTool(shortcut);
+    if (target !== $("canvas-wrap")) focusPage();
+    return;
+  }
   const typing = !keyForPage(target);
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key;
   if (key === "Shift" && !state.shift) {
     state.shift = true; // show the Shift+click line
-    draw();
+    drawMarks();
   }
   if (mod && !event.altKey) {
     const lower = key.toLowerCase();
@@ -923,6 +971,8 @@ function keyDown(event) {
     case "ArrowRight": moveCaret(0, 1); break;
     case "ArrowUp": moveCaret(-1, 0); break;
     case "ArrowDown": moveCaret(1, 0); break;
+    case "Home": caretToColumn(spec.geometry.firstCol); break;
+    case "End": caretToColumn(spec.geometry.lastCol); break;
     case "Backspace": backspace(false); break;
     case "Delete": backspace(true); break;
     case "Enter": newline(); break;
@@ -998,6 +1048,7 @@ function renderWarnings() {
 }
 
 function loadPage(data, loadedName) {
+  clearTrace(); // New, Load and Upload start without a tracing image
   page = Page.fromDict(spec, data);
   $("page-name").value = page.name;
   state.loadedName = loadedName;
@@ -1107,6 +1158,132 @@ async function exportVdt() {
     download(blob, `${safeFileName()}.vdt`);
   } catch (e) {
     toast(`Cannot export: ${e.message}`, true);
+  }
+}
+
+// --- tracing image --------------------------------------------------------------------------
+
+// Show an image file over the page, to draw over. It stays in this browser tab: an object URL,
+// never uploaded, saved or part of the page.
+function loadTrace(file) {
+  if (!file) return;
+  if (!isTraceImage(file.type, file.name)) {
+    toast(`${file.name} is not a PNG, JPEG, GIF or WebP image.`, true);
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  const probe = new Image();
+  probe.onload = () => {
+    clearTrace();
+    state.trace = { url, name: file.name, width: probe.naturalWidth, height: probe.naturalHeight };
+    state.traceView.shown = true;
+    $("trace-img").src = url;
+    $("trace-panel").open = true;
+    updateTraceUi();
+    layoutTrace();
+  };
+  probe.onerror = () => {
+    URL.revokeObjectURL(url);
+    toast(`Cannot show ${file.name}: the image cannot be read.`, true);
+  };
+  probe.src = url;
+}
+
+function clearTrace() {
+  if (!state.trace) return;
+  URL.revokeObjectURL(state.trace.url);
+  state.trace = null;
+  $("trace-img").removeAttribute("src");
+  updateTraceUi();
+  layoutTrace();
+}
+
+// Place the image over the page area (rows 1-24, not row 0), centred, fitted or filled. It is
+// sized in CSS pixels at the current zoom, so it scales with the page.
+function layoutTrace() {
+  const g = spec.geometry;
+  const box = $("trace");
+  box.hidden = !state.trace || !state.traceView.shown;
+  if (!state.trace) return;
+  const [cw, ch] = cellPixels();
+  const areaW = g.cols * cw;
+  const areaH = (g.lastRow - g.firstRow + 1) * ch;
+  Object.assign(box.style, { top: `${ch}px`, width: `${areaW}px`, height: `${areaH}px` });
+  const at = traceGeometry(state.trace.width, state.trace.height, areaW, areaH, state.traceView.fit);
+  Object.assign($("trace-img").style, {
+    left: `${at.left}px`,
+    top: `${at.top}px`,
+    width: `${at.width}px`,
+    height: `${at.height}px`,
+    opacity: String(state.traceView.opacity / 100),
+    mixBlendMode: state.traceView.blend,
+  });
+}
+
+function updateTraceUi() {
+  const loaded = !!state.trace;
+  const view = state.traceView;
+  for (const id of ["trace-remove", "trace-show", "trace-opacity", "trace-blend"]) $(id).disabled = !loaded;
+  for (const radio of document.querySelectorAll('input[name="trace-fit"]')) {
+    radio.disabled = !loaded;
+    radio.checked = radio.value === view.fit;
+  }
+  $("trace-show").checked = view.shown;
+  $("trace-opacity").value = String(view.opacity);
+  $("trace-opacity-value").textContent = `${view.opacity}%`;
+  $("trace-blend").value = view.blend;
+  $("trace-summary").textContent = loaded ? `· ${state.trace.name}${view.shown ? "" : " (hidden)"}` : "";
+}
+
+function bindTrace() {
+  $("trace-load").addEventListener("click", () => $("trace-input").click());
+  $("trace-input").addEventListener("change", (e) => {
+    loadTrace(e.target.files[0]);
+    e.target.value = "";
+  });
+  $("trace-remove").addEventListener("click", clearTrace);
+  $("trace-show").addEventListener("change", (e) => {
+    state.traceView.shown = e.target.checked;
+    updateTraceUi();
+    layoutTrace();
+  });
+  for (const radio of document.querySelectorAll('input[name="trace-fit"]')) {
+    radio.addEventListener("change", (e) => {
+      state.traceView.fit = e.target.value;
+      layoutTrace();
+    });
+  }
+  $("trace-opacity").addEventListener("input", (e) => {
+    state.traceView.opacity = Number(e.target.value);
+    $("trace-opacity-value").textContent = `${state.traceView.opacity}%`;
+    layoutTrace();
+  });
+  $("trace-blend").addEventListener("change", (e) => {
+    state.traceView.blend = e.target.value;
+    layoutTrace();
+  });
+  // Drag an image onto the page. Anywhere else, a dropped file is ignored rather than opened by
+  // the browser in place of the editor (which would lose the page).
+  const wrap = $("canvas-wrap");
+  const hasFiles = (event) => !!event.dataTransfer && [...event.dataTransfer.types].includes("Files");
+  wrap.addEventListener("dragover", (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    wrap.classList.add("dropping");
+  });
+  wrap.addEventListener("dragleave", () => wrap.classList.remove("dropping"));
+  wrap.addEventListener("drop", (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    wrap.classList.remove("dropping");
+    loadTrace(event.dataTransfer.files[0]);
+  });
+  for (const type of ["dragover", "drop"]) {
+    window.addEventListener(type, (event) => {
+      if (hasFiles(event)) event.preventDefault();
+    });
   }
 }
 
@@ -1277,14 +1454,20 @@ async function sendToMinitel(body, what) {
     }
     showDevice(device);
     if (!device.device) {
-      await ask("Cannot send to the Minitel", `<p>${escapeHtml(device.deviceError)}</p>`, false);
-      return;
+      if (!device.needsChoice) {
+        await ask("Cannot send to the Minitel", `<p>${escapeHtml(device.deviceError)}</p>`, false);
+        return;
+      }
+      // No sound card chosen (or the chosen one is unplugged): choose one first. Nothing is
+      // sent until one is chosen and the next dialog is confirmed.
+      device = await pickDevice(device.deviceError);
+      if (!device || !device.device) return;
     }
     const ok = await ask(
       `Send ${what} to the Minitel`,
       `<ol><li>Click <b>OK</b>.</li><li>Within ${spec.send.connectWindowS} seconds, press ` +
       "<b>Connexion/Fin</b> on the Minitel.</li></ol>" +
-      `<p>Sound goes to: <b>${escapeHtml(device.device)}</b></p>`,
+      `<p>Sending to: <b>${escapeHtml(device.device)}</b></p>`,
     );
     if (!ok) return;
   }
@@ -1364,9 +1547,103 @@ function showDevice(s) {
   const device = $("st-device");
   device.textContent = s.device
     ? `Audio: ${s.device}`
-    : s.cardMissing ? "Audio: USB sound card not found" : "Audio: no output device";
-  device.title = s.deviceError || "The USB sound card used for Send to Minitel";
+    : s.missing ? `Audio: ${s.missing} not found`
+      : s.needsChoice ? "Audio: choose a sound card" : "Audio: no output device";
+  device.title = (s.deviceError ? `${s.deviceError}\n` : "") +
+    "The sound card used for Send to Minitel: click to choose another";
   device.classList.toggle("warn", !s.device);
+}
+
+// The sound card picker: the output devices (WASAPI's on Windows, Core Audio's on a Mac; "Show
+// all" adds the other host APIs), Refresh, and the choice, which the server saves outside the app
+// folder. Resolves with the new device status, or null if nothing was chosen.
+async function pickDevice(message = null) {
+  const view = { all: false, picked: null };
+  const answer = ask(
+    "Sound card for the Minitel",
+    (message ? `<p class="warn">${escapeHtml(message)}</p>` : "<p>Choose the output wired to the Minitel.</p>") +
+    "<p>The choice is saved on this computer, for the editor and for <code>mts send</code>.</p>" +
+    '<div id="dev-list" class="dev-list" role="radiogroup" aria-label="Output devices"><p>Looking for devices…</p></div>' +
+    '<div class="dev-tools"><label id="dev-all-label" hidden><input type="checkbox" id="dev-all"> Show all</label>' +
+    '<span class="spacer"></span><button type="button" id="dev-refresh">Refresh</button></div>' +
+    '<p id="dev-note" class="note"></p>',
+    true,
+    "Use this device",
+  );
+  const load = async (rescan) => {
+    $("dev-refresh").disabled = true;
+    try {
+      const list = await getJSON(`/api/minitel/devices?all=${view.all ? 1 : 0}&rescan=${rescan ? 1 : 0}`);
+      renderDeviceList(list, view);
+      showDevice(list);
+    } catch (e) {
+      $("dev-list").innerHTML = `<p class="warn">${escapeHtml(e.message)}</p>`;
+    } finally {
+      $("dev-refresh").disabled = false;
+    }
+  };
+  $("dev-all").addEventListener("change", (e) => {
+    view.all = e.target.checked;
+    load(false);
+  });
+  $("dev-refresh").addEventListener("click", () => load(true));
+  $("dev-list").addEventListener("change", (e) => {
+    view.picked = { name: e.target.dataset.name, hostApi: e.target.dataset.hostApi };
+  });
+  load(true); // a card plugged in since is listed
+  if (!(await answer)) return null;
+  if (!view.picked) {
+    toast("No sound card chosen.");
+    return null;
+  }
+  let status;
+  try {
+    status = await request("PUT", "/api/minitel/device", view.picked);
+  } catch (e) {
+    toast(`Not chosen: ${e.message}`, true);
+    return null;
+  }
+  showDevice(status);
+  toast(status.configured
+    ? `Saved, but device_out in minitel.toml still chooses ${status.device || status.configured}.`
+    : `Minitel sound card: ${status.device}`, !!status.configured);
+  return status;
+}
+
+function renderDeviceList(list, view) {
+  const box = $("dev-list");
+  box.textContent = "";
+  if (!list.devices.length) {
+    box.innerHTML = "<p>No output devices found. Plug in the sound card, then click <b>Refresh</b>.</p>";
+  }
+  // Keep the user's selection across Refresh and Show all; otherwise select the device in use.
+  const wanted = view.picked || list.devices.find((d) => d.current) || null;
+  view.picked = null;
+  for (const d of list.devices) {
+    const label = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "dev";
+    radio.dataset.name = d.name;
+    radio.dataset.hostApi = d.hostApi;
+    if (wanted && wanted.name === d.name && wanted.hostApi === d.hostApi) {
+      radio.checked = true;
+      view.picked = { name: d.name, hostApi: d.hostApi };
+    }
+    const name = document.createElement("span");
+    name.textContent = d.name;
+    const api = document.createElement("small");
+    api.textContent = d.hostApi + (d.systemDefault ? " · system default" : "");
+    label.append(radio, name, api);
+    box.append(label);
+  }
+  $("dev-all-label").hidden = !(list.hidden > 0 || list.showingAll);
+  $("dev-all").checked = list.showingAll;
+  const notes = [];
+  if (list.hidden > 0) notes.push(`${list.hidden} more under other host APIs: tick Show all to see them.`);
+  if (list.configured) notes.push(`device_out = "${list.configured}" in minitel.toml overrides this choice.`);
+  if (list.state && list.state !== "idle") notes.push("The Minitel is connected: a new choice is used after Hang up.");
+  $("dev-note").textContent = notes.join(" ");
 }
 
 let statusTimer = null;
@@ -1396,15 +1673,17 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
-function ask(title, html, withCancel = true) {
+function ask(title, html, withCancel = true, okLabel = "OK") {
   return new Promise((resolve) => {
     $("modal-title").textContent = title;
     $("modal-body").innerHTML = html;
+    $("modal-ok").textContent = okLabel;
     $("modal-cancel").hidden = !withCancel;
     $("modal").hidden = false;
     $("modal-ok").focus();
     const done = (value) => {
       $("modal").hidden = true;
+      $("modal-ok").textContent = "OK";
       $("modal-ok").onclick = null;
       $("modal-cancel").onclick = null;
       document.removeEventListener("keydown", onKey, true);
@@ -1419,6 +1698,24 @@ function ask(title, html, withCancel = true) {
     $("modal-ok").onclick = () => done(true);
     $("modal-cancel").onclick = () => done(false);
   });
+}
+
+// A per-browser setting (localStorage). Private browsing or a blocked storage must never stop
+// the editor, so failures mean "not set" or "not saved".
+function readSetting(key) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeSetting(key, value) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // not saved: the setting lasts until the page is reloaded
+  }
 }
 
 let toastTimer = null;
@@ -1439,6 +1736,10 @@ function bindUi() {
     button.addEventListener("click", () => setTool(button.dataset.tool));
   }
   $("btn-undo").addEventListener("click", undo);
+  bindTrace();
+  $("st-device").addEventListener("click", () => {
+    if ($("modal").hidden) pickDevice();
+  });
   $("btn-redo").addEventListener("click", redo);
 
   const canvas = $("canvas");
@@ -1446,13 +1747,13 @@ function bindUi() {
   canvas.addEventListener("pointermove", pointerMove);
   canvas.addEventListener("pointerup", endStroke);
   canvas.addEventListener("pointercancel", endStroke);
-  canvas.addEventListener("pointerleave", () => { state.hover = null; $("hover").textContent = ""; draw(); });
+  canvas.addEventListener("pointerleave", () => { state.hover = null; $("hover").textContent = ""; drawMarks(); });
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   document.addEventListener("keydown", keyDown);
   document.addEventListener("keyup", (event) => {
     if (event.key === "Shift" && state.shift) {
       state.shift = false;
-      draw();
+      drawMarks();
     }
   });
   window.addEventListener("blur", () => { state.shift = false; });
@@ -1468,6 +1769,10 @@ function bindUi() {
     placeVirtualMinitel();
   });
   $("grid").addEventListener("change", (e) => { state.grid = e.target.checked; draw(); });
+  $("wrap-words").addEventListener("change", (e) => {
+    state.wrapWords = e.target.checked;
+    writeSetting(WRAP_WORDS_KEY, state.wrapWords ? "1" : "0");
+  });
   $("greyscale").addEventListener("change", (e) => {
     state.grey = e.target.checked;
     updatePanel();

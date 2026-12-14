@@ -57,9 +57,15 @@ main { flex: 1; display: flex; min-height: 0; }
 .stage { flex: 1; display: flex; flex-direction: column; min-width: 0; padding: 8px 12px; overflow: auto; }
 .viewbar { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; color: var(--dim); }
 .hover { margin-left: auto; font-variant-numeric: tabular-nums; }
-.canvas-wrap { align-self: flex-start; outline: none; border: 1px solid var(--line); line-height: 0; }
+.canvas-wrap { position: relative; align-self: flex-start; outline: none; border: 1px solid var(--line); line-height: 0; }
 .canvas-wrap:focus { border-color: var(--accent); }
+.canvas-wrap.dropping { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 #canvas { display: block; cursor: crosshair; touch-action: none; }
+/* The tracing image and the marks: on top of the page, but every click goes to #canvas. No
+   z-index, opacity or transform on .trace, so the image blends with the page beneath it. */
+.trace { position: absolute; left: 0; overflow: hidden; pointer-events: none; }
+.trace img { position: absolute; display: block; max-width: none; pointer-events: none; user-select: none; }
+.marks { position: absolute; left: 0; top: 0; pointer-events: none; }
 .hint { color: var(--dim); margin: 8px 0 0; }
 
 .side {
@@ -83,8 +89,18 @@ main { flex: 1; display: flex; min-height: 0; }
 .glyph.unsupported { opacity: 0.35; border-style: dashed; }
 .brush-panel .brush-row { display: flex; align-items: center; gap: 10px; }
 .brush-panel canvas { background: #000; border: 1px solid var(--accent); image-rendering: pixelated; }
-.brush-panel .note { font-size: 12px; opacity: 0.8; margin: 6px 0 0; }
+.brush-panel .note, .text-panel .note { font-size: 12px; opacity: 0.8; margin: 6px 0 0; }
 .toggles label:has(input:disabled) { opacity: 0.45; }
+.trace-panel { margin: 4px 0 10px; }
+.trace-panel summary { cursor: pointer; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--dim); }
+.trace-panel summary small { text-transform: none; letter-spacing: 0; }
+.trace-panel .note { font-size: 12px; opacity: 0.8; margin: 6px 0; }
+.trace-row { display: flex; gap: 6px; margin-top: 8px; }
+.trace-controls { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.trace-controls .trace-wide { display: flex; align-items: center; gap: 6px; width: 100%; }
+.trace-controls input[type="range"] { flex: 1; }
+.trace-controls output { width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
+.trace-controls label:has(:disabled) { opacity: 0.45; }
 /* Ctrl/Cmd+V lands here for a moment (editor.js, armPaste): editable, but out of sight. */
 .paste-sink { position: fixed; left: -1000px; top: 0; width: 1px; height: 1px; opacity: 0; }
 
@@ -125,6 +141,17 @@ main { flex: 1; display: flex; min-height: 0; }
   font-variant-numeric: tabular-nums;
 }
 #st-state.connecting, #st-state.connected { color: #7ddc7d; }
+button.device { background: none; border: 1px solid transparent; color: inherit; padding: 1px 6px; }
+button.device:hover { border-color: var(--line); color: var(--text); }
+button.device::after { content: " ▾"; }
 #st-device.warn { color: var(--warn); }
+.modal-box p.warn { color: var(--warn); }
+.dev-list { max-height: 46vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; margin: 8px 0; }
+.dev-list p { margin: 8px 10px; }
+.dev-list label { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; cursor: pointer; }
+.dev-list label:hover { background: var(--panel2); }
+.dev-list label small { color: var(--dim); margin-left: auto; white-space: nowrap; }
+.dev-tools { display: flex; align-items: center; gap: 8px; }
+.modal-box .note { color: var(--dim); font-size: 12px; margin: 8px 0 0; }
 .countdown { font-size: 1.1em; }
 .countdown .count { font-size: 2em; font-weight: 700; margin-left: 0.3em; vertical-align: middle; }

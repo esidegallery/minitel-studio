@@ -132,7 +132,7 @@ The audio output settings are used by `mts send` and the designer's "Send to Min
 
 `mts designer` opens the page editor in your browser (Safari, Chrome or Edge). Draw with the
 mosaic brush, type text, then use **Send to emulator** (the Virtual Minitel, at the real speed)
-or **Send to Minitel** (through the USB sound card: click OK, then press Connexion/Fin while the
+or **Send to Minitel** (through the sound card: click OK, then press Connexion/Fin while the
 carrier plays). Pages are saved
 in `Documents/Minitel Studio/pages`. Screenshots: [docs/screenshots/](docs/screenshots/).
 
@@ -145,10 +145,13 @@ mts wav pages\welcome.mtp.json -o out\welcome.wav   # or make a WAV to play in a
 macOS: the friend's Mac uses a one-command install and a desktop launcher; see
 [docs/MAC-SETUP.md](docs/MAC-SETUP.md). From a terminal, the commands are the same with `/`.
 
-`mts send` and the editor play to the USB card ("USB PnP Sound Device") by name, without
-changing the computer's default output, and never to anything else: without the card they refuse
-to send (`mts send --device`, or `device_out` in `minitel.toml`, choose another output on
-purpose). `mts devices` shows which device that is.
+`mts send` and the editor play to the sound card wired to the Minitel, without changing the
+computer's default output. Any card works. In the editor, click **Audio** in the status bar to
+choose it from a list; the choice is saved per user (outside the app folder) and `mts send` uses
+it too. In order: `mts send --device` or `device_out` in `minitel.toml`; the device chosen in the
+editor; a "USB PnP Sound Device" if one is plugged in. Otherwise the editor opens the list and
+`mts send` prints it: they never fall back to the computer's speakers. `mts devices` shows which
+device that is, and where the choice is saved.
 
 ## Try the emulator
 

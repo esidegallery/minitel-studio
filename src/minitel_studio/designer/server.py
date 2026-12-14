@@ -10,8 +10,11 @@ validates, saves, compiles and sends it. Routes:
 - ``POST /api/emulator/send`` and ``GET /api/emulator/stream`` (server-sent events): the
   Virtual Minitel. The server feeds the compiled bytes to an emulator at the real 1200-baud pace
   (120 bytes/s) and streams the screen as it changes.
-- ``POST /api/minitel/device`` (look for the sound card again), ``/api/minitel/send``,
-  ``/api/minitel/hangup``: the real Minitel through the USB card, never another output.
+- ``GET /api/minitel/devices`` (the output devices, for the picker; ``?all=1`` lists every host
+  API, ``?rescan=1`` looks for new devices first), ``POST /api/minitel/device`` (look for the
+  sound card again), ``PUT /api/minitel/device`` (choose one and save the choice),
+  ``/api/minitel/send``, ``/api/minitel/hangup``: the real Minitel, through the sound card that
+  ``device_out``, the saved choice or the USB card's name picks. Never the system default.
 """
 
 import asyncio
@@ -39,8 +42,17 @@ from minitel_studio.page.io import (
     save,
 )
 from minitel_studio.page.model import Page
+from minitel_studio.settings import SavedDevice
 from minitel_studio.transport.audio_out import Sender, State
-from minitel_studio.transport.devices import AudioUnavailable, CardNotFound
+from minitel_studio.transport.devices import (
+    AudioUnavailable,
+    NeedsChoice,
+    choose_output,
+    clean_name,
+    find_saved,
+    list_outputs,
+    preferred_host_api,
+)
 
 log = logging.getLogger("minitel_studio.designer")
 
@@ -141,7 +153,8 @@ class Designer:
         self.virtual = VirtualMinitel()
         self.device_name: str | None = None
         self.device_error: str | None = None
-        self.card_missing = False
+        self.needs_choice = False  # the user must choose a sound card (the picker opens)
+        self.missing: str | None = None  # the saved device, when it is not plugged in
         self.last_ticket = 0
         self.last_state = State.IDLE
         self.spec = editor_spec(version)
@@ -163,7 +176,9 @@ class Designer:
             web.post("/api/export.vdt", self.export_vdt),
             web.post("/api/emulator/send", self.emulator_send),
             web.get("/api/emulator/stream", self.emulator_stream),
+            web.get("/api/minitel/devices", self.minitel_devices),
             web.post("/api/minitel/device", self.minitel_device),
+            web.put("/api/minitel/device", self.choose_minitel_device),
             web.post("/api/minitel/send", self.minitel_send),
             web.post("/api/minitel/hangup", self.minitel_hangup),
         ])
@@ -190,13 +205,29 @@ class Designer:
         except AudioUnavailable as e:
             self.note_device_error(e)
             return
-        self.device_name, self.device_error, self.card_missing = choice.name(), None, False
+        self.note_device(choice.name())
         log.info("Audio output: %s (%s)", choice.name(), choice.why)
+
+    def note_device(self, name: str) -> None:
+        self.device_name, self.device_error, self.needs_choice, self.missing = name, None, False, None
 
     def note_device_error(self, e: AudioUnavailable) -> None:
         self.device_name, self.device_error = None, str(e)
-        self.card_missing = isinstance(e, CardNotFound)
+        self.needs_choice = isinstance(e, NeedsChoice)
+        self.missing = e.missing.name if isinstance(e, NeedsChoice) and e.missing else None
         log.warning("Audio output: none. %s", e)
+
+    def device_status(self) -> dict[str, Any]:
+        """The sound card part of /api/status, for the status bar and the Send dialog."""
+        out = self.sender.audio.device_out
+        return {
+            "device": self.device_name,
+            "deviceError": self.device_error,
+            "needsChoice": self.needs_choice,
+            "missing": self.missing,
+            # device_out in minitel.toml wins over a choice made in the editor.
+            "configured": None if out is None else str(out),
+        }
 
     # --- simple GETs -------------------------------------------------------------------------
 
@@ -216,9 +247,7 @@ class Designer:
             self.last_state = state
         return web.json_response({
             "version": self.version,
-            "device": self.device_name,
-            "deviceError": self.device_error,
-            "cardMissing": self.card_missing,
+            **self.device_status(),
             "state": str(state),
             "startsIn": round(self.sender.seconds_to_data(), 2),
             "secondsLeft": round(self.sender.seconds_left(self.last_ticket), 1),
@@ -350,12 +379,77 @@ class Designer:
         """Look for the sound card again (each Send asks first, so plugging it in needs no
         restart)."""
         await self.refresh_device(rescan=True)
+        return web.json_response({**self.device_status(), "state": str(self.sender.state)})
+
+    async def minitel_devices(self, request: web.Request) -> web.Response:
+        """The output devices for the picker: the preferred host API's only (WASAPI on Windows,
+        Core Audio on macOS) unless ``?all=1``. ``?rescan=1`` (the Refresh button) restarts
+        PortAudio first, when no stream is open, so a card plugged in since is listed."""
+        show_all = request.query.get("all") == "1"
+        await self.refresh_device(rescan=request.query.get("rescan") == "1")
+        loop = asyncio.get_running_loop()
+        try:
+            snapshot = await loop.run_in_executor(None, self.sender.snapshot, False)
+        except AudioUnavailable as e:
+            return error(503, str(e))
+        audio = self.sender.audio
+        settings = self.sender.settings
+        saved = settings.output_device() if settings else None
+        try:
+            current = choose_output(snapshot, audio.device_out, audio.host_api, saved).device.index
+        except AudioUnavailable:
+            current = None
+        shown, hidden = list_outputs(snapshot, show_all=show_all, host_api=audio.host_api)
+        api_names = {h.index: h.name for h in snapshot.host_apis}
+        preferred = preferred_host_api(snapshot)
         return web.json_response({
-            "device": self.device_name,
-            "deviceError": self.device_error,
-            "cardMissing": self.card_missing,
+            **self.device_status(),
+            "devices": [
+                {
+                    "index": d.index,
+                    "name": clean_name(d.name),
+                    "hostApi": api_names.get(d.host_api, "?"),
+                    "systemDefault": d.index == snapshot.default_output,
+                    "current": d.index == current,
+                }
+                for d in shown
+            ],
+            "hidden": hidden,
+            "showingAll": show_all,
+            "preferredHostApi": preferred.name if preferred else None,
+            "saved": {"name": saved.name, "hostApi": saved.host_api} if saved else None,
+            "settingsFile": str(settings.path) if settings else None,
             "state": str(self.sender.state),
         })
+
+    async def choose_minitel_device(self, request: web.Request) -> web.Response:
+        """Choose the output for the Minitel (``{"name", "hostApi"}``, as the list gives them) and
+        save it in the settings file, outside the app folder."""
+        try:
+            body = await read_json(request)
+        except PageFormatError as e:
+            return error(400, str(e))
+        name, host_api = body.get("name"), body.get("hostApi")
+        if not (isinstance(name, str) and name and isinstance(host_api, str) and host_api):
+            return error(400, "Give the device's name and host API, as the list shows them.")
+        settings = self.sender.settings
+        if settings is None:
+            return error(500, "This server has no settings file to save the choice in.")
+        loop = asyncio.get_running_loop()
+        try:
+            snapshot = await loop.run_in_executor(None, self.sender.snapshot, False)
+        except AudioUnavailable as e:
+            return error(503, str(e))
+        chosen = SavedDevice(name, host_api)
+        if find_saved(snapshot, chosen) is None:
+            return error(400, f"{chosen.label()} is not an output device now. Click Refresh.")
+        try:
+            settings.set_output_device(chosen)
+        except OSError as e:
+            return error(500, f"Could not save the choice in {settings.path}: {e}")
+        log.info("Minitel output chosen: %s (saved in %s)", chosen.label(), settings.path)
+        await self.refresh_device()
+        return web.json_response({**self.device_status(), "state": str(self.sender.state)})
 
     async def minitel_send(self, request: web.Request) -> web.Response:
         try:
@@ -370,10 +464,9 @@ class Designer:
         except AudioUnavailable as e:
             log.error("Send to Minitel failed: %s", e)
             self.note_device_error(e)
-            return error(503, str(e))
+            return web.json_response({"error": str(e), **self.device_status()}, status=503)
         if was is State.IDLE and self.sender.choice is not None:
-            choice = self.sender.choice
-            self.device_name, self.device_error, self.card_missing = choice.name(), None, False
+            self.note_device(self.sender.choice.name())
         seconds = self.sender.seconds_left(self.last_ticket)
         log.info("Minitel: sending %s, %d bytes, about %.0f s, to %s",
                  what, len(data), seconds, self.sender.name())

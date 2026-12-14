@@ -14,8 +14,8 @@
 idle plays the preamble then the data; later sends while connected play only the data.
 
 From idle, the device is looked up afresh (PortAudio is restarted to see a card plugged in
-since), and only the USB card or the configured ``device_out`` is used, never the system default
-(:class:`~minitel_studio.transport.devices.CardNotFound`).
+since): ``device_out``, else the device chosen in the editor (``settings``), else the USB card,
+else :class:`~minitel_studio.transport.devices.NeedsChoice`. Never the system default.
 
 The audio callback only *pulls* samples from the modulator: it never waits, allocates a stream
 or touches the network. ``sounddevice`` is imported on first use, never at import time.
@@ -30,8 +30,10 @@ from typing import Any
 from minitel_studio.config import AudioConfig, ModemConfig
 from minitel_studio.modem.modulator import Modulator
 from minitel_studio.modem.preamble import queue_preamble
+from minitel_studio.settings import Settings
 from minitel_studio.transport.devices import (
     AudioUnavailable,
+    DeviceSnapshot,
     OutputChoice,
     choose_output,
     load_sounddevice,
@@ -41,6 +43,10 @@ from minitel_studio.transport.devices import (
 
 CHANNELS = 2  # the same samples in both: a mono cable may be wired to either side
 POLL_S = 0.02  # how often wait_sent checks the play position
+# The smallest output buffer we ask for. PortAudio's "high" latency is about 0.2 s under MME but
+# only about 0.02 s under WASAPI (measured, DECISIONS.md 2026-12-14). Send-only, so a big buffer
+# costs nothing, and it keeps a slow moment in Python from leaving a gap in the carrier.
+MIN_LATENCY_S = 0.2
 
 
 class State(StrEnum):
@@ -51,10 +57,16 @@ class State(StrEnum):
 
 class Sender:
     def __init__(
-        self, audio: AudioConfig, modem: ModemConfig, sounddevice: ModuleType | None = None
+        self,
+        audio: AudioConfig,
+        modem: ModemConfig,
+        sounddevice: ModuleType | None = None,
+        settings: Settings | None = None,
     ) -> None:
         self.audio = audio
         self.modem = modem
+        # Where the device chosen in the editor is saved. None: no saved choice is used.
+        self.settings = settings
         self._sd = sounddevice
         self._lock = threading.RLock()
         self._stream: Any = None
@@ -71,15 +83,24 @@ class Sender:
             self._sd = load_sounddevice()
         return self._sd
 
-    def choose_device(self, rescan: bool = False) -> OutputChoice:
-        """Look the output device up again. With ``rescan``, restart PortAudio first so a card
-        plugged in since is seen (only when no stream is open). Raises ``CardNotFound``."""
+    def snapshot(self, rescan: bool = False) -> DeviceSnapshot:
+        """The device list. With ``rescan``, restart PortAudio first so a card plugged in since
+        is seen (only when no stream is open)."""
         sd = self._sounddevice()
         with self._lock:
             if rescan and self._stream is None:
                 rescan_devices(sd)
+            return query_devices(sd)
+
+    def choose_device(self, rescan: bool = False) -> OutputChoice:
+        """Look the output device up again (see choose_output for the order). Raises
+        ``NeedsChoice`` when the user must choose one."""
+        with self._lock:
             self._choice = None
-            choice = choose_output(query_devices(sd), self.audio.device_out, self.audio.host_api)
+            saved = self.settings.output_device() if self.settings else None
+            choice = choose_output(
+                self.snapshot(rescan), self.audio.device_out, self.audio.host_api, saved
+            )
             self._choice = choice
         return choice
 
@@ -156,7 +177,7 @@ class Sender:
                 blocksize=self.audio.blocksize,
                 # Send-only, so latency costs nothing; a large buffer guards against underflows,
                 # which would put gaps in the carrier.
-                latency="high",
+                latency=max(device.default_high_output_latency, MIN_LATENCY_S),
                 callback=callback,
             )
             stream.start()

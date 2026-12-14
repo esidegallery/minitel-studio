@@ -29,6 +29,7 @@ from minitel_studio.emulator.interpreter import Interpreter, emulate
 from minitel_studio.page.compiler import compile_page
 from minitel_studio.page.io import page_to_dict
 from minitel_studio.page.model import Page
+from minitel_studio.settings import SavedDevice, Settings
 from minitel_studio.transport.audio_out import Sender
 from minitel_studio.transport.devices import AudioUnavailable
 from minitel_studio.version import version_for
@@ -56,9 +57,11 @@ async def client_for(designer: Designer) -> TestClient:
     return client
 
 
-def make_designer(tmp_path: Path, sd: FakeSoundDevice | None = None) -> tuple[Designer, FakeSoundDevice]:
+def make_designer(tmp_path: Path, sd: FakeSoundDevice | None = None,
+                  **audio) -> tuple[Designer, FakeSoundDevice]:
     sd = sd or FakeSoundDevice()
-    sender = Sender(AudioConfig(), ModemConfig(), sounddevice=sd)
+    settings = Settings(tmp_path / "settings" / "settings.json")
+    sender = Sender(AudioConfig(**audio), ModemConfig(), sounddevice=sd, settings=settings)
     return Designer(tmp_path / "pages", sender, "9.9.9+abcdef0"), sd
 
 
@@ -243,27 +246,28 @@ def test_send_to_minitel_and_hang_up(tmp_path: Path) -> None:
     run(go())
 
 
-def test_send_refuses_without_the_card_and_finds_it_once_plugged_in(tmp_path: Path) -> None:
+def test_send_asks_without_the_card_and_finds_it_once_plugged_in(tmp_path: Path) -> None:
     async def go() -> None:
         sd = FakeSoundDevice()
         sd.unplug("USB PnP Sound Device")
         sd._initialize()  # the app started without the card
         designer, _ = make_designer(tmp_path, sd)
         client = await client_for(designer)
-        message = ("Sound card not found: plug in the USB sound card (USB PnP Sound Device), "
-                   "then try again.")
+        message = ("No sound card is chosen for the Minitel, and no USB PnP Sound Device is "
+                   "plugged in. Choose the output wired to the Minitel.")
         try:
             status = await (await client.get("/api/status")).json()
-            assert status["device"] is None and status["cardMissing"]
-            assert status["deviceError"] == message
+            assert status["device"] is None and status["needsChoice"]
+            assert status["deviceError"] == message and status["missing"] is None
             r = await client.post("/api/minitel/send", json={"testcard": True})
-            assert r.status == 503 and (await r.json())["error"] == message
+            body = await r.json()
+            assert r.status == 503 and body["error"] == message and body["needsChoice"]
             assert sd.streams == []  # nothing went to the speakers
 
             sd.plug(_dev(3, "USB PnP Sound Device", 1, 2, 48000.0))
             found = await (await client.post("/api/minitel/device", json={})).json()
             assert found["device"] == "USB PnP Sound Device (Core Audio, #3)"
-            assert not found["cardMissing"] and found["state"] == "idle"
+            assert not found["needsChoice"] and found["state"] == "idle"
             status = await (await client.get("/api/status")).json()
             assert status["device"] == found["device"]
             r = await client.post("/api/minitel/send", json={"testcard": True})

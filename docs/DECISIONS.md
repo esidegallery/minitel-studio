@@ -538,6 +538,8 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 - **Why:** falling back to the default output sent a loud modem tone through the laptop's
   speakers and could never reach the Minitel. The friend should be able to plug the card in and
   click Send again, without a restart.
+- **Superseded 2026-12-14** by "Any sound card, chosen in the editor": any output can now be
+  chosen, but the system default is still never used without asking.
 
 ## 2026-12-08: Finding a card plugged in later: restart PortAudio (a private sounddevice call)
 - **Decision:** before choosing the device for a new connection, `rescan_devices()` calls
@@ -659,3 +661,121 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 - **Decision:** the editor's **Greyscale** view stays ticked when it opens. No change.
 - **Why:** most Minitels in circulation, Tim's included, have monochrome screens, so the grey view
   is what a page will look like. Colour is one click away for a colour Minitel.
+
+## 2026-12-14: Any sound card, chosen in the editor (replaces "Refuse to send without the USB card")
+- **Decision:** any output device can be used. The status bar's **Audio** button opens a list of
+  output devices (name and host API) with Refresh; the choice is saved per user (next entry). The
+  device is chosen in this order: `device_out` in `minitel.toml` (or `mts send --device`); the
+  device chosen in the editor, matched by name and host API; the first output named like "USB PnP
+  Sound Device"; otherwise **ask**: Send to Minitel and the test cards open the list, and nothing
+  is sent until a device is chosen and the usual dialog, which now says "Sending to: …", is
+  confirmed. If the chosen device is missing (unplugged), it says "<name> not found" and opens the
+  list, even when a USB PnP card is plugged in. `mts send` follows the same order; where the editor
+  would ask, it prints the outputs and an example `--device`. The devices are looked up again on
+  every Send from idle, as before.
+- **Options considered:** keep the USB card's name as the only automatic choice and send others
+  to `minitel.toml` (the Mac user cannot edit files); fall back to the system default (plays the
+  modem tone through the speakers, the reason for the 2026-12-08 entry); let a plugged-in USB PnP
+  card replace a missing saved choice (sends to a card the user did not pick, without saying so).
+- **Why:** the friend may use another card, and must be able to set it up without a terminal
+  (CLAUDE.md). The device index changes when devices come and go, so the name and host API are
+  saved instead. A missing choice is reported rather than silently replaced, so the user always
+  knows where the tone goes. After choosing, the send carries on to its usual dialog, so a choice
+  never sends anything by itself.
+
+## 2026-12-14: The chosen device is saved in a per-user settings file
+- **Decision:** `settings.py` keeps app-written settings as JSON in
+  `%LOCALAPPDATA%\Minitel Studio\settings.json` on Windows,
+  `~/Library/Application Support/Minitel Studio/settings.json` on macOS, and
+  `$XDG_CONFIG_HOME/minitel-studio/settings.json` (default `~/.config`) elsewhere. The environment
+  variable `MTS_SETTINGS` names another file; the tests always set it, so they never touch the
+  real one. A missing or broken file counts as empty, and writes go to a temporary file that is
+  then swapped in. `mts devices` and the editor's log name the file.
+- **Options considered:** `minitel.toml` (hand-written, lives next to the project, and on the
+  Mac inside the folder the launcher replaces); `~/Documents/Minitel Studio/` beside the pages
+  (visible and easy to delete by accident, and the Mac asks for permission to use Documents);
+  `%APPDATA%` (roaming: a sound card choice belongs to one machine); the browser's localStorage
+  (`mts send` could not read it).
+- **Why:** each OS's usual place for per-user app data. It is outside `~/MinitelStudio/app`, which
+  the Mac launcher replaces on every update, so the choice survives updates. `Application Support`
+  needs no permission prompt on the Mac.
+
+## 2026-12-14: Windows: WASAPI is the preferred host API, with a buffer of at least 0.2 s
+- **Decision:** on Windows the picker lists WASAPI outputs ("Show all" adds MME, DirectSound and
+  WDM-KS), and names (`device_out`, the USB card) are searched under WASAPI first, then MME, then
+  the rest. macOS lists Core Audio, its only host API. Each stream now asks for
+  `max(the device's "high" latency, 0.2 s)` instead of "high".
+- **Options considered:** MME, the old default (PortAudio lists it first); DirectSound; WDM-KS.
+- **Why:** WASAPI shows each output once, with its full name (MME cuts names to 31 characters:
+  "Headphones (USB PnP Sound Devic"), and has no stand-ins for the default device (MME's
+  "Microsoft Sound Mapper - Output", DirectSound's "Primary Sound Driver"), which would play
+  wherever Windows sends sound. It runs at the device's own rate, so Windows does no resampling.
+  DirectSound is an older layer over the same engine; WDM-KS takes the device exclusively and
+  lists unnamed "Output 1 ()" endpoints. But on Tim's PC, PortAudio's "high" latency was 0.196 s
+  under MME and only 0.022 s under WASAPI (measured 2026-12-14): two audio callbacks, too little
+  to absorb a slow moment in Python without a gap in the carrier. Sending is one-way, so a 0.2 s
+  buffer costs nothing (`wait_sent` already allows for it). The Mac's Core Audio "high" value is
+  kept if it is larger. Sending under WASAPI still needs checking on the Minitel (HARDWARE.md).
+
+## 2026-12-14: Paste with "Wrap whole words" off: every character in the next cell
+- **Decision:** the Text tool's panel has **Wrap whole words**, on by default and remembered by
+  each browser (`localStorage`; if storage is blocked, the setting lasts until a reload). On, paste
+  works as before. Off, `layoutPaste` puts each character in the next cell and starts a new row
+  (at the caret's column) only when the row is full, so words break mid-word at column 40.
+  Spaces are kept as typed, including one that lands at the start of a row; a tab still moves to
+  the next stop of 4 columns, but never past column 40. Newlines start a new row in both modes.
+  **Home** and **End** move the caret to column 1 or 40 of its row, and Enter then comes back to
+  that column, as it does after the arrow keys.
+- **Options considered:** drop spaces at a break, as word wrap does; store the setting in the
+  per-user settings file (settings.py).
+- **Why:** off is for text whose layout matters (a pasted table or a line of characters), so it
+  places exactly what was pasted. It is a preference of the person at that browser, like the
+  zoom, and the editor needs it before the server has answered, so `localStorage` is enough.
+
+## 2026-12-14: Tool shortcuts: Alt+T, B, H, X, P (⌥ on a Mac), not C, E and I
+- **Decision:** Alt+letter (⌥+letter on a Mac) selects a tool: **T** Text, **B** Mosaic brush,
+  **H** Character brush, **X** Eraser, **P** Eyedropper (`js/shortcuts.js`). Keys are matched by
+  `event.code`, only with Alt/Option alone (not with Ctrl, which is AltGr on Windows, nor with
+  Shift or ⌘), and `preventDefault()` is called. They work wherever the focus is, except in the
+  page-name box and while a dialog is open, then hand the keyboard back to the page. Tool tooltips
+  start with the shortcut ("Text (Alt+T): …", "Text (⌥T): …" on a Mac). There is no help overlay to
+  update.
+- **Options considered:** the letters asked for, C for the Character brush, E for the Eraser and I
+  for the Eyedropper; a different modifier on the Mac (⌃).
+- **Why not C, E and I:** on a Mac, ⌥C types **ç**, and ⌥E and ⌥I are the dead keys for **é** and
+  **ê** (and the other acute and circumflex letters). The Text tool accepts Option+key for exactly
+  this, and French text needs them. As shortcuts they would make those letters impossible to type
+  on the Mac. H ("cHaracter"), X (delete) and P (picker) make ˙, ≈ and π with ⌥, which the Minitel
+  cannot show anyway. T and B (†, ∫) are kept as asked.
+- **Checked in the browsers:** `tools/shortcut_check.py` presses each Alt+letter with the
+  operating system's own key events in a visible browser window, and watches the screen for a
+  menu. In **Edge on Windows** (2026-12-14), without `preventDefault()` the browser acts on Alt+D
+  (address bar), Alt+E and Alt+F (its menu); with it, on no letter. In the editor, each of the
+  five shortcuts selected its tool, typed nothing and kept the focus. So no letter had to change
+  because of the browser. Chrome is not installed on Tim's PC, so **Chrome on Windows** was not
+  checked with real keys here; it shares Edge's keyboard handling (both are Chromium). On macOS,
+  the CI's browser tests send the Option characters (†, ∫, ˙, ≈, π) with their key codes in Chrome;
+  **Safari** and real Mac keyboards are a hardware check (HARDWARE.md).
+
+## 2026-12-14: The tracing image: an `<img>` under the marks, blended by CSS, never kept
+- **Decision:** the Trace image section loads a picture (file picker, or dropped on the page) into
+  an `<img>` placed over the page canvas, sized to the 40 × 24 page area (not row 0) by Fit or
+  Fill and centred (`js/trace.js`). Its opacity and blend mode are CSS (`opacity`,
+  `mix-blend-mode`), and `pointer-events: none` lets clicks through. The grid, warnings, hover,
+  line preview and caret moved from the page canvas to a second transparent canvas, `#marks`,
+  above the image, so they stay visible. The picture is held only as an object URL
+  (`URL.createObjectURL`), which is revoked on Remove, New, Load and Upload; nothing stores it, so
+  a reload forgets it too.
+- **Options considered:** drawing the image into the page canvas with `globalCompositeOperation`
+  (the same blend modes); a CSS `background-image` on the canvas box; reading the file as a data
+  URL.
+- **Why:** with the `<img>`, the page canvas is redrawn as before and the browser does the
+  scaling and blending, also when zooming; drawing into the canvas would mean redrawing the
+  picture on every edit and every blink. A background sits under the page, so Multiply and the
+  others would not apply to it. The box around the image has no stacking context of its own
+  (no `opacity`, `transform` or `isolation` on it), so the blend applies to the page canvas
+  below, which is what Multiply needs. An object URL keeps the file out of the page's text and
+  memory copies, and nothing in the page model refers to it, so it cannot be saved, compiled,
+  exported or sent; the browser test checks that no request carries it. Safari has supported
+  `mix-blend-mode` on images since version 8 and object URLs for longer; the Safari check is in
+  HARDWARE.md.

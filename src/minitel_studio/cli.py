@@ -28,6 +28,7 @@ Handler = Callable[[argparse.Namespace], int]
 
 
 def cmd_devices(args: argparse.Namespace) -> int:
+    from minitel_studio.settings import Settings
     from minitel_studio.transport.devices import (
         AudioUnavailable,
         choose_output,
@@ -44,13 +45,42 @@ def cmd_devices(args: argparse.Namespace) -> int:
     except AudioUnavailable as e:
         print(f"mts devices: {e}", file=sys.stderr)
         return EXIT_FAILURE
+    settings = Settings()
+    saved = settings.output_device()
     chosen, error = None, None
     try:
-        chosen = choose_output(snapshot, config.audio.device_out, config.audio.host_api)
+        chosen = choose_output(snapshot, config.audio.device_out, config.audio.host_api, saved)
     except AudioUnavailable as e:
         error = str(e)
-    print(format_devices(snapshot, chosen=chosen, chosen_error=error), end="")
+    saved_note = (f"Chosen in the editor: {saved.label()}" if saved else "Chosen in the editor: none")
+    saved_note += f" (saved in {settings.path})"
+    print(format_devices(snapshot, chosen=chosen, chosen_error=error, saved_note=saved_note), end="")
     return EXIT_OK
+
+
+def device_choices(snapshot, page: Path) -> str:
+    """What ``mts send`` prints when it has no device to play to: the outputs it could use, and
+    how to choose one (the editor would open its device list instead)."""
+    from minitel_studio.transport.devices import clean_name, list_outputs, preferred_host_api
+
+    shown, hidden = list_outputs(snapshot)
+    api_names = {h.index: h.name for h in snapshot.host_apis}
+    preferred = preferred_host_api(snapshot)
+    lines = [f"Output devices{f' ({preferred.name})' if preferred else ''}:"]
+    if not shown:
+        lines.append("  (none)")
+    for d in shown:
+        default = "   <- system default" if d.index == snapshot.default_output else ""
+        lines.append(f"  {d.index:>5}  {clean_name(d.name)} ({api_names.get(d.host_api, '?')}){default}")
+    if hidden:
+        lines.append(f"  ... and {hidden} more under other host APIs: run 'mts devices' to see them.")
+    example = str(shown[0].index) if shown else "NAME"
+    lines += [
+        "Choose the one wired to the Minitel with --device (its number, or part of its name):",
+        f"  mts send {page} --device {example}",
+        "Or choose it once in the editor (mts designer): click Audio in the status bar.",
+    ]
+    return "\n".join(lines)
 
 
 def _config(args: argparse.Namespace, command: str):
@@ -202,8 +232,9 @@ def cmd_send(args: argparse.Namespace) -> int:
 
     from minitel_studio.config import CONNECT_WINDOW_S
     from minitel_studio.page.compiler import BYTES_PER_SECOND_1200
+    from minitel_studio.settings import Settings
     from minitel_studio.transport.audio_out import Sender, State
-    from minitel_studio.transport.devices import AudioUnavailable
+    from minitel_studio.transport.devices import AudioUnavailable, NeedsChoice
 
     config = _config(args, "send")
     if config is None:
@@ -219,7 +250,9 @@ def cmd_send(args: argparse.Namespace) -> int:
     audio = config.audio
     if args.device is not None:
         audio = replace(audio, device_out=int(args.device) if args.device.isdigit() else args.device)
-    sender = Sender(audio, config.modem)
+    # The same order as the editor: --device, device_out, the device chosen in the editor, the
+    # USB card. Otherwise it prints the list and stops: never the system default.
+    sender = Sender(audio, config.modem, settings=Settings())
     try:
         # The carrier goes on first; the user presses Connexion/Fin while it plays, because the
         # Minitel drops back to F within about a second without it (PROTOCOL.md §4 [V]).
@@ -248,6 +281,13 @@ def cmd_send(args: argparse.Namespace) -> int:
             print("Holding the carrier so the Minitel stays connected. Ctrl+C hangs up.")
             while sender.state is not State.IDLE:
                 time.sleep(0.2)
+    except NeedsChoice as e:
+        print(f"mts send: {e}", file=sys.stderr)
+        try:
+            print(device_choices(sender.snapshot(), page), file=sys.stderr)
+        except AudioUnavailable:
+            pass
+        return EXIT_FAILURE
     except AudioUnavailable as e:
         print(f"mts send: {e}", file=sys.stderr)
         return EXIT_FAILURE
@@ -282,6 +322,7 @@ def cmd_designer(args: argparse.Namespace) -> int:
     from aiohttp import web
 
     from minitel_studio.designer.server import HOST, Designer, default_pages_dir
+    from minitel_studio.settings import Settings
     from minitel_studio.transport.audio_out import Sender
 
     config = _config(args, "designer")
@@ -297,12 +338,14 @@ def cmd_designer(args: argparse.Namespace) -> int:
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)  # the UI polls /api/status
     log = logging.getLogger("minitel_studio.designer")
     version = full_version()
-    designer = Designer(pages, Sender(config.audio, config.modem), version)
+    settings = Settings()
+    designer = Designer(pages, Sender(config.audio, config.modem, settings=settings), version)
     url = f"http://{HOST}:{args.port}/"
 
     async def serve() -> int:
         log.info("Minitel Studio %s", version)
         log.info("Pages folder: %s", pages)
+        log.info("Settings file: %s", settings.path)
         runner = web.AppRunner(designer.app(), handle_signals=False)
         await runner.setup()
         try:
@@ -398,7 +441,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "-o", "--output", type=Path, metavar="WAV", help="output WAV (default: next to the page)"
     )
-    p = add("send", cmd_send, "send a page to the Minitel through the USB sound card")
+    p = add("send", cmd_send, "send a page to the Minitel through the sound card")
     p.add_argument("page", type=Path, help="page file (.mtp.json or .vdt)")
     p.add_argument(
         "--hold", action="store_true", help="keep the carrier on after the page until Ctrl+C"
@@ -406,7 +449,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--device", metavar="NAME|INDEX",
         help="output device (index, or part of its name, from 'mts devices'); default: "
-             "device_out, else the USB sound card. Never the system default",
+             "device_out, else the one chosen in the editor, else a USB PnP Sound Device. "
+             "Never the system default",
     )
     p = add("decode", _stub("decode", 2), "demodulate a recording; dump bytes and parsed events")
     p.add_argument("wav", type=Path, help="input WAV recording")

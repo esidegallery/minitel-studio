@@ -31,18 +31,26 @@ The install puts a **Minitel Studio** icon on your Desktop.
 - Each start checks for a newer version and downloads it, so you always have Tim's latest fixes.
   Without internet it simply starts the version you already have.
 
-## 3. Set up the USB sound card (once)
+## 3. Set up the sound card (once)
 
-1. Plug in the USB sound card, wired to the Minitel as before.
+Any USB sound card works if it is wired to the Minitel like the usual one (the hxc2001 circuit).
+
+1. Plug in the sound card, wired to the Minitel as before.
 2. Open **Audio MIDI Setup**: press **⌘ Space**, type `Audio MIDI Setup`, press **Return**.
-3. Click **USB PnP Sound Device** in the list on the left.
-4. Click the **Output** tab and drag the **volume slider(s) all the way to the right** (maximum).
+3. Click the sound card in the list on the left (the usual one is **USB PnP Sound Device**).
+4. Click the **Output** tab and drag the **volume slider(s) all the way to the right** (100%).
    Set **Format** to **48,000 Hz** if it is not already.
-5. You do not need to make the card your Mac's main speaker: Minitel Studio finds it by its name.
+5. You do not need to make the card your Mac's main speaker.
 
-In the editor's bottom bar, **Audio:** should say **USB PnP Sound Device (Core Audio, …)**. If it
-says **USB sound card not found** in red, plug the card in and click Send again: Minitel Studio
-looks for it every time, and never plays through the Mac's own speakers.
+In the editor's bottom bar, **Audio:** names the sound card Minitel Studio sends to.
+
+- The usual card, **USB PnP Sound Device**, is found by itself: **Audio:** says
+  **USB PnP Sound Device (Core Audio, …)**.
+- **For another card**, click **Audio:** in the bottom bar. A list of sound outputs opens. Click
+  the card, then **Use this device**. Minitel Studio remembers it, even after it updates itself.
+- If no card is chosen, **Send to Minitel** opens the same list first. If the chosen card is
+  unplugged, the list says **"… not found"**: plug it in and click **Refresh**, or choose another.
+- Minitel Studio never plays through the Mac's own speakers unless you choose them in the list.
 
 ## 4. Send a page to the Minitel
 
@@ -63,10 +71,16 @@ looks for it every time, and never plays through the Mac's own speakers.
 - Draw with the **Mosaic brush** (left button draws, right button or Alt erases), or pick the
   **Text** tool, click on the page and type. Choose colours on the right.
 - With the Text tool you can also **paste** text (⌘V). It wraps to fit, and characters the
-  Minitel does not have are changed (€ becomes EUR) or shown as a dotted box.
+  Minitel does not have are changed (€ becomes EUR) or shown as a dotted box. Untick **Wrap
+  whole words** (on the right) to break lines exactly at column 40 instead.
 - The **Character brush** paints whole squares with one character: type a key or click a
   character on the right to choose it.
 - With either brush, hold **Shift** and click to draw a straight line from the last point.
+- **Trace image** (on the right): load a picture, or drag one onto the page, to draw over it.
+  Choose Fit or Fill, its opacity and a blend mode (Multiply works well for dark lines on white).
+  It is only shown in the editor: it is never saved or sent, and it goes on New, Load or reload.
+- Keyboard shortcuts for the tools: **⌥T** Text, **⌥B** Mosaic brush, **⌥H** Character brush,
+  **⌥X** Eraser, **⌥P** Eyedropper (⌥ is the Option key).
 - **Send to emulator** shows the page on the Virtual Minitel, at the Minitel's real speed.
 - **Send to Minitel** sends it to the real one. The first time, the same box appears
   (OK, then Connexion/Fin). While the Minitel still shows C, more pages go straight through.
@@ -92,7 +106,7 @@ did it show **C**? Did the page appear? Were there odd blocks or missing letters
 
 | What you see | What to do |
 |---|---|
-| A box says **Sound card not found**, or the bottom bar says **Audio: USB sound card not found** | Plug in the USB sound card, then click Send again. No restart is needed. |
+| A list of sound outputs opens when you click Send, or the bottom bar says **Audio: … not found** in red | Plug in the sound card and click **Refresh**. Click the card in the list, then **Use this device**. No restart is needed. |
 | The Minitel stays on **F**, or goes back to F | Click **OK** first, then press Connexion/Fin while the box counts down. Check the card's output volume is at maximum (section 3, step 4). Try again. |
 | The box says it **cannot send to the Minitel** | Send Tim a screenshot of that box and of the Terminal window. |
 | The Minitel shows **C** but the page has wrong blocks | Photograph it and send it to Tim, with the editor screenshot. |
