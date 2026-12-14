@@ -83,6 +83,22 @@
           Alt+click with the Eyedropper takes one from the page.
           <b>Single size only:</b> double height and double width do not apply.</p>
       </section>
+      <h3>Foreground</h3>
+      <div class="swatches" id="fg-swatches"></div>
+      <h3>Background</h3>
+      <div class="swatches" id="bg-swatches"></div>
+      <h3>Attributes</h3>
+      <div class="toggles">
+        <label><input type="checkbox" id="attr-blink"> Blink</label>
+        <label><input type="checkbox" id="attr-inverse"> Inverse</label>
+        <label><input type="checkbox" id="attr-dh"> Double height</label>
+        <label><input type="checkbox" id="attr-dw"> Double width</label>
+        <label title="Lining: underlined text (it starts at a space), and mosaics with gaps between their blocks"><input type="checkbox" id="attr-separated"> Lining (underline / separated)</label>
+      </div>
+      <h3>Mosaics <small class="palette-action">click to type at the caret</small></h3>
+      <div class="glyphs" id="mosaics"></div>
+      <h3>Characters <small class="palette-action">click to type at the caret</small></h3>
+      <div class="glyphs" id="chars"></div>
       <details id="trace-panel" class="trace-panel">
         <summary>Trace image <small id="trace-summary"></small></summary>
         <div class="trace-row">
@@ -93,7 +109,7 @@
         <p class="note">Or drag an image onto the page. It is only shown here, to draw over: it is
           never saved, sent or exported, and it goes on New, Load or reload.</p>
         <div class="trace-controls">
-          <label><input type="checkbox" id="trace-show" checked disabled> Show</label>
+          <label id="trace-show-label" title="Show or hide the tracing image (Alt+O)"><input type="checkbox" id="trace-show" checked disabled> Show</label>
           <span class="trace-fit" title="Fit: the whole image is visible. Fill: it covers the page, cropped at the edges.">
             <label><input type="radio" name="trace-fit" value="fit" checked disabled> Fit</label>
             <label><input type="radio" name="trace-fit" value="fill" disabled> Fill</label>
@@ -113,22 +129,6 @@
             </select></label>
         </div>
       </details>
-      <h3>Foreground</h3>
-      <div class="swatches" id="fg-swatches"></div>
-      <h3>Background</h3>
-      <div class="swatches" id="bg-swatches"></div>
-      <h3>Attributes</h3>
-      <div class="toggles">
-        <label><input type="checkbox" id="attr-blink"> Blink</label>
-        <label><input type="checkbox" id="attr-inverse"> Inverse</label>
-        <label><input type="checkbox" id="attr-dh"> Double height</label>
-        <label><input type="checkbox" id="attr-dw"> Double width</label>
-        <label title="Lining: underlined text (it starts at a space), and mosaics with gaps between their blocks"><input type="checkbox" id="attr-separated"> Lining (underline / separated)</label>
-      </div>
-      <h3>Mosaics <small class="palette-action">click to type at the caret</small></h3>
-      <div class="glyphs" id="mosaics"></div>
-      <h3>Characters <small class="palette-action">click to type at the caret</small></h3>
-      <div class="glyphs" id="chars"></div>
     </aside>
   </main>
 

@@ -363,6 +363,22 @@ def test_tool_shortcuts_match_the_key_code_with_alt_only(tmp_path: Path) -> None
     assert got[23:] == ["Eraser (Alt+X): click", "Eraser (⌥X): click"]
 
 
+def test_trace_shortcut_is_alt_o_only(tmp_path: Path) -> None:
+    def ev(code: str, **mods) -> dict:
+        return {"code": code, "altKey": True, "ctrlKey": False, "metaKey": False, "shiftKey": False,
+                **mods}
+
+    events = [ev("KeyO"), ev("KeyO", altKey=False), ev("KeyO", ctrlKey=True),
+              ev("KeyO", metaKey=True), ev("KeyO", shiftKey=True), ev("KeyT")]
+    calls = [{"module": "shortcuts.js", "fn": "isTraceKey", "args": [e]} for e in events]
+    calls += [{"module": "shortcuts.js", "fn": "toolForKey", "args": [ev("KeyO")]}]
+    calls += [{"module": "shortcuts.js", "fn": "keyLabel", "args": ["KeyO", m]} for m in (False, True)]
+    got = run_js(tmp_path, [], [], calls=calls)["calls"]
+    assert got[:6] == [True, False, False, False, False, False]
+    assert got[6] is None  # not a tool
+    assert got[7:] == ["Alt+O", "⌥O"]
+
+
 # --- trace.js: the tracing image's geometry ------------------------------------------------------
 
 

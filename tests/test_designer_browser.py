@@ -465,7 +465,7 @@ async def check_text_tool(url: str) -> None:
 MAC = sys.platform == "darwin"
 # The final letters (shortcuts.js, DECISIONS.md 2026-12-14), and what Option+letter types on a Mac.
 SHORTCUTS = {"text": "T", "brush": "B", "charbrush": "H", "eraser": "X", "eyedropper": "P"}
-OPTION_CHARS = {"T": "†", "B": "∫", "H": "˙", "X": "≈", "P": "π"}
+OPTION_CHARS = {"T": "†", "B": "∫", "H": "˙", "X": "≈", "P": "π", "O": "ø"}
 TOOL = "minitelStudio.tool()"
 
 
@@ -745,6 +745,70 @@ async def check_trace(url: str, tmp: Path) -> None:
         assert not page.exceptions, page.exceptions
 
 
+
+async def check_trace_shortcut(url: str, tmp: Path) -> None:
+    """Alt+O (⌥O) toggles the tracing image's Show, by the tool shortcuts' rules."""
+    image = solid_png(tmp / "trace.png", 40, 30, (255, 0, 0))
+    shown = "document.getElementById('trace-show').checked"
+    async with cdp.browser(BROWSER, url) as page:
+        await ready(page)
+        # The Trace image section is the last thing in the side panel, and Show names its key.
+        assert await page.js("document.querySelector('aside').lastElementChild.id") == "trace-panel"
+        assert await page.js("document.getElementById('trace-show-label').title") == (
+            f"Show or hide the tracing image ({'⌥O' if MAC else 'Alt+O'})")
+
+        # With no image: only a notice. Nothing typed, the tool and the caret stay.
+        await click_cell(page, 5, 2)
+        await page.key("A")
+        before = await page.js("minitelStudio.page()")
+        await page.js("document.getElementById('toast').textContent = ''")
+        await alt_key(page, "O")
+        assert await page.js(TOAST) == "No trace image loaded"
+        assert await page.js(TRACE) is None
+        assert await page.js(shown)
+        assert await page.js(TOOL) == "text"
+        assert await page.js("minitelStudio.page()") == before
+
+        # With an image: it toggles Show, and the checkbox follows.
+        await choose_file(page, "#trace-input", image)
+        await page.wait_for(f"{TRACE} !== null")
+        await page.js("document.getElementById('canvas-wrap').focus()")
+        await alt_key(page, "O")
+        assert not await page.js(f"{TRACE}.shown")
+        assert not await page.js(shown)
+        assert await page.js("document.getElementById('trace').hidden")
+        assert "(hidden)" in await page.js("document.getElementById('trace-summary').textContent")
+        await alt_key(page, "O")
+        assert await page.js(f"{TRACE}.shown")
+        assert await page.js(shown)
+        assert not await page.js("document.getElementById('trace').hidden")
+        assert await page.js("minitelStudio.page()") == before, "Alt+O typed something"
+        await page.key("B")  # the caret is where it was
+        assert (await page.js(ROW_TEXT % 5))[1:3] == "AB"
+
+        # The Character brush keeps its character.
+        await alt_key(page, "H")
+        brush = await page.js("minitelStudio.brush()")
+        await alt_key(page, "O")
+        await alt_key(page, "O")
+        assert await page.js("minitelStudio.brush()") == brush
+        assert await page.js(TOOL) == "charbrush"
+
+        # From another control: it works, and the page gets the keyboard back.
+        await page.js("document.getElementById('zoom').focus()")
+        await alt_key(page, "O")
+        assert not await page.js(shown)
+        assert await page.js("document.activeElement.id") == "canvas-wrap"
+        # Not in the page name: the key goes to the box (on a Mac, ⌥O types ø there).
+        await page.click("#page-name")
+        name = await page.js("document.getElementById('page-name').value")
+        await alt_key(page, "O")
+        assert not await page.js(shown)
+        typed = name + OPTION_CHARS["O"] if MAC else name
+        assert await page.js("document.getElementById('page-name').value") == typed
+        assert not page.exceptions, page.exceptions
+
+
 def page_pixels(layers: dict) -> set[tuple[int, int]]:
     """The mosaic pixels (80 x 72) that are on, from the page's layers."""
     on = set()
@@ -955,3 +1019,7 @@ def test_alt_letter_selects_a_tool(tmp_path: Path) -> None:
 
 def test_tracing_image(tmp_path: Path) -> None:
     run_in_designer(tmp_path, lambda url: check_trace(url, tmp_path))
+
+
+def test_alt_o_shows_and_hides_the_tracing_image(tmp_path: Path) -> None:
+    run_in_designer(tmp_path, lambda url: check_trace_shortcut(url, tmp_path))

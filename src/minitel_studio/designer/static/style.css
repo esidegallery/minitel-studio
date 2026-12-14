@@ -91,7 +91,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .brush-panel canvas { background: #000; border: 1px solid var(--accent); image-rendering: pixelated; }
 .brush-panel .note, .text-panel .note { font-size: 12px; opacity: 0.8; margin: 6px 0 0; }
 .toggles label:has(input:disabled) { opacity: 0.45; }
-.trace-panel { margin: 4px 0 10px; }
+.trace-panel { margin: 14px 0 10px; }
 .trace-panel summary { cursor: pointer; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--dim); }
 .trace-panel summary small { text-transform: none; letter-spacing: 0; }
 .trace-panel .note { font-size: 12px; opacity: 0.8; margin: 6px 0; }

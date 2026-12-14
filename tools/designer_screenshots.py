@@ -143,6 +143,8 @@ async def trace_image(page: cdp.Cdp, out: Path) -> None:
     await page.js("(() => { const s = document.getElementById('trace-blend'); s.value = 'multiply';"
                   " s.dispatchEvent(new Event('change')); })()")
     await page.mouse("mouseMoved", 5, 5, buttons=0)
+    # The section is at the bottom of the side panel: scroll down to it, as a user would.
+    await page.js("document.getElementById('trace-panel').scrollIntoView({block: 'end'})")
     await asyncio.sleep(0.8)
     await page.js("document.getElementById('toast').hidden = true")
     await page.js("document.getElementById('st-warnings').click()")

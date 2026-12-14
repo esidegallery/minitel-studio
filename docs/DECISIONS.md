@@ -779,3 +779,20 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   exported or sent; the browser test checks that no request carries it. Safari has supported
   `mix-blend-mode` on images since version 8 and object URLs for longer; the Safari check is in
   HARDWARE.md.
+
+## 2026-12-14: Alt+O (⌥O) shows and hides the tracing image; the section moves to the bottom
+- **Decision:** Alt+O (⌥O on a Mac) toggles the tracing image's **Show**, by the tool shortcuts'
+  rules: matched by `event.code` (`KeyO`), Alt/Option alone, `preventDefault()`, wherever the focus
+  is except the page-name box and an open dialog; it never types and never changes the Character
+  brush. With no image it only shows "No trace image loaded". The Show box's tooltip names the key.
+  The Trace image section moves below the Mosaics and Characters palettes, since it is used less
+  often than they are.
+- **Options considered:** O as asked; another letter if a browser took O.
+- **Why O stays:** `tools/shortcut_check.py` pressed Alt+O with real key events in **Edge on
+  Windows**: the browser does not act on it even when the page does not call `preventDefault()`
+  (Alt+D, E and F, checked in the same run, are taken as before). O is not a Mac dead key: on a UK
+  or US Mac, ⌥O types **ø**, which the Minitel cannot show. On a **French** Mac layout ⌥O types
+  **œ**, which the Minitel has (G2); a French-layout user would lose that one key in the Text tool
+  (œ still pastes, and is in the Characters palette). Chrome on Windows and Safari are hardware checks (HARDWARE.md), as for the
+  tool shortcuts.
+
