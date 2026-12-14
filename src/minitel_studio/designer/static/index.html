@@ -58,6 +58,10 @@
       </div>
       <div class="canvas-wrap" id="canvas-wrap" tabindex="0">
         <canvas id="canvas" aria-label="Page canvas"></canvas>
+        <!-- The tracing image, over the page area (rows 1-24) only; the pointer passes through. -->
+        <div id="trace" class="trace" hidden><img id="trace-img" alt=""></div>
+        <!-- Grid, warnings, hover, line preview and caret: above the tracing image. -->
+        <canvas id="marks" class="marks" aria-hidden="true"></canvas>
       </div>
       <p class="hint" id="tool-hint"></p>
     </section>
@@ -79,6 +83,36 @@
           Alt+click with the Eyedropper takes one from the page.
           <b>Single size only:</b> double height and double width do not apply.</p>
       </section>
+      <details id="trace-panel" class="trace-panel">
+        <summary>Trace image <small id="trace-summary"></small></summary>
+        <div class="trace-row">
+          <button id="trace-load" title="Choose a PNG, JPEG, GIF or WebP image to draw over">Load image…</button>
+          <button id="trace-remove" title="Remove the tracing image" disabled>Remove</button>
+          <input type="file" id="trace-input" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+        </div>
+        <p class="note">Or drag an image onto the page. It is only shown here, to draw over: it is
+          never saved, sent or exported, and it goes on New, Load or reload.</p>
+        <div class="trace-controls">
+          <label><input type="checkbox" id="trace-show" checked disabled> Show</label>
+          <span class="trace-fit" title="Fit: the whole image is visible. Fill: it covers the page, cropped at the edges.">
+            <label><input type="radio" name="trace-fit" value="fit" checked disabled> Fit</label>
+            <label><input type="radio" name="trace-fit" value="fill" disabled> Fill</label>
+          </span>
+          <label class="trace-wide">Opacity
+            <input type="range" id="trace-opacity" min="0" max="100" value="50" disabled>
+            <output id="trace-opacity-value">50%</output></label>
+          <label class="trace-wide">Blend
+            <select id="trace-blend" disabled>
+              <option value="normal">Normal</option>
+              <option value="multiply">Multiply</option>
+              <option value="screen">Screen</option>
+              <option value="overlay">Overlay</option>
+              <option value="darken">Darken</option>
+              <option value="lighten">Lighten</option>
+              <option value="difference">Difference</option>
+            </select></label>
+        </div>
+      </details>
       <h3>Foreground</h3>
       <div class="swatches" id="fg-swatches"></div>
       <h3>Background</h3>

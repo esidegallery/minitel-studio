@@ -20,6 +20,7 @@ import { blinkHidden, onBlink } from "./blink.js";
 import { chooseAxis, linePoints, lockToAxis } from "./lines.js";
 import { canShow, layoutPaste, pasteNotice } from "./paste.js";
 import { isMacPlatform, toolForKey, toolTitle } from "./shortcuts.js";
+import { isTraceImage, traceGeometry } from "./trace.js";
 
 const $ = (id) => document.getElementById(id);
 const UNDO_LIMIT = 200;
@@ -61,6 +62,10 @@ const state = {
   shift: false, // Shift is held: show the line a Shift+click would draw
   caret: null, // {row, col, startCol}
   wrapWords: true, // paste: wrap at word boundaries ("Wrap whole words"), else exactly at column 40
+  // The tracing image: {url, name, width, height} while one is loaded, kept only in this page
+  // (an object URL). Never part of the page, so never saved, sent, compiled or exported.
+  trace: null,
+  traceView: { shown: true, fit: "fit", opacity: 50, blend: "normal" },
   hover: null,
   zoom: 2,
   vmScale: 2,
@@ -114,6 +119,8 @@ async function start() {
     undoDepth: () => state.undo.length,
     pasteArms: () => pasteArms,
     tool: () => state.tool,
+    trace: () => state.trace && { name: state.trace.name, width: state.trace.width,
+      height: state.trace.height, ...state.traceView },
   };
 }
 
@@ -169,9 +176,11 @@ function cellPixels() {
 
 function resizeCanvas() {
   const g = spec.geometry;
-  const canvas = $("canvas");
-  canvas.width = g.cols * g.cellWidth * state.zoom;
-  canvas.height = g.rows * g.cellHeight * state.zoom; // row 0 strip + 24 page rows
+  for (const canvas of [$("canvas"), $("marks")]) {
+    canvas.width = g.cols * g.cellWidth * state.zoom;
+    canvas.height = g.rows * g.cellHeight * state.zoom; // row 0 strip + 24 page rows
+  }
+  layoutTrace();
   draw();
 }
 
@@ -190,7 +199,7 @@ function draw() {
   // The page, drawn exactly as the Minitel would (concealed cells shown, for editing).
   blit(ctx, pageImage(), 0, ch, state.zoom);
   state.blinkCells = blinkingCells(spec, page.cells, g.firstRow);
-  drawOverlays(ctx);
+  drawMarks();
 }
 
 function pageImage() {
@@ -198,7 +207,7 @@ function pageImage() {
     { grey: state.grey, reveal: true, blinkHidden: blinkHidden(spec) });
 }
 
-// At each blink, redraw only the cells that blink (and the grid, caret and marks over them).
+// At each blink, redraw only the cells that blink. The marks are on their own canvas, above.
 function blinkEditor() {
   if (!state.blinkCells.length) return;
   const ctx = $("canvas").getContext("2d");
@@ -206,14 +215,16 @@ function blinkEditor() {
   ctx.save();
   clipToCells(ctx, state.blinkCells, 0, ch, state.zoom, spec.geometry.firstRow);
   blit(ctx, pageImage(), 0, ch, state.zoom);
-  drawOverlays(ctx);
   ctx.restore();
 }
 
-// The grid, warning marks, hover outline and caret, over the page.
-function drawOverlays(ctx) {
+// The grid, warning marks, hover outline, line preview and caret, on the #marks canvas: above
+// the page and the tracing image, so they stay visible whatever the image looks like.
+function drawMarks() {
   const g = spec.geometry;
-  const canvas = $("canvas");
+  const canvas = $("marks");
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
   const [cw, ch] = cellPixels();
   if (state.grid) {
     ctx.strokeStyle = "rgba(120, 160, 255, 0.25)";
@@ -832,7 +843,7 @@ function pointerMove(event) {
     ? `row ${at.row}, column ${at.col}` + (state.tool === "brush" ? ` · pixel ${at.mx}, ${at.my}` : "")
     : "";
   if (stroke && at && event.buttons) strokeAt(at, event);
-  else draw();
+  else drawMarks(); // only the hover outline and line preview move
 }
 
 // Copy a cell's colours and attributes. With Alt, also take its character as the Character
@@ -922,7 +933,7 @@ function keyDown(event) {
   const key = event.key;
   if (key === "Shift" && !state.shift) {
     state.shift = true; // show the Shift+click line
-    draw();
+    drawMarks();
   }
   if (mod && !event.altKey) {
     const lower = key.toLowerCase();
@@ -1037,6 +1048,7 @@ function renderWarnings() {
 }
 
 function loadPage(data, loadedName) {
+  clearTrace(); // New, Load and Upload start without a tracing image
   page = Page.fromDict(spec, data);
   $("page-name").value = page.name;
   state.loadedName = loadedName;
@@ -1146,6 +1158,132 @@ async function exportVdt() {
     download(blob, `${safeFileName()}.vdt`);
   } catch (e) {
     toast(`Cannot export: ${e.message}`, true);
+  }
+}
+
+// --- tracing image --------------------------------------------------------------------------
+
+// Show an image file over the page, to draw over. It stays in this browser tab: an object URL,
+// never uploaded, saved or part of the page.
+function loadTrace(file) {
+  if (!file) return;
+  if (!isTraceImage(file.type, file.name)) {
+    toast(`${file.name} is not a PNG, JPEG, GIF or WebP image.`, true);
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  const probe = new Image();
+  probe.onload = () => {
+    clearTrace();
+    state.trace = { url, name: file.name, width: probe.naturalWidth, height: probe.naturalHeight };
+    state.traceView.shown = true;
+    $("trace-img").src = url;
+    $("trace-panel").open = true;
+    updateTraceUi();
+    layoutTrace();
+  };
+  probe.onerror = () => {
+    URL.revokeObjectURL(url);
+    toast(`Cannot show ${file.name}: the image cannot be read.`, true);
+  };
+  probe.src = url;
+}
+
+function clearTrace() {
+  if (!state.trace) return;
+  URL.revokeObjectURL(state.trace.url);
+  state.trace = null;
+  $("trace-img").removeAttribute("src");
+  updateTraceUi();
+  layoutTrace();
+}
+
+// Place the image over the page area (rows 1-24, not row 0), centred, fitted or filled. It is
+// sized in CSS pixels at the current zoom, so it scales with the page.
+function layoutTrace() {
+  const g = spec.geometry;
+  const box = $("trace");
+  box.hidden = !state.trace || !state.traceView.shown;
+  if (!state.trace) return;
+  const [cw, ch] = cellPixels();
+  const areaW = g.cols * cw;
+  const areaH = (g.lastRow - g.firstRow + 1) * ch;
+  Object.assign(box.style, { top: `${ch}px`, width: `${areaW}px`, height: `${areaH}px` });
+  const at = traceGeometry(state.trace.width, state.trace.height, areaW, areaH, state.traceView.fit);
+  Object.assign($("trace-img").style, {
+    left: `${at.left}px`,
+    top: `${at.top}px`,
+    width: `${at.width}px`,
+    height: `${at.height}px`,
+    opacity: String(state.traceView.opacity / 100),
+    mixBlendMode: state.traceView.blend,
+  });
+}
+
+function updateTraceUi() {
+  const loaded = !!state.trace;
+  const view = state.traceView;
+  for (const id of ["trace-remove", "trace-show", "trace-opacity", "trace-blend"]) $(id).disabled = !loaded;
+  for (const radio of document.querySelectorAll('input[name="trace-fit"]')) {
+    radio.disabled = !loaded;
+    radio.checked = radio.value === view.fit;
+  }
+  $("trace-show").checked = view.shown;
+  $("trace-opacity").value = String(view.opacity);
+  $("trace-opacity-value").textContent = `${view.opacity}%`;
+  $("trace-blend").value = view.blend;
+  $("trace-summary").textContent = loaded ? `· ${state.trace.name}${view.shown ? "" : " (hidden)"}` : "";
+}
+
+function bindTrace() {
+  $("trace-load").addEventListener("click", () => $("trace-input").click());
+  $("trace-input").addEventListener("change", (e) => {
+    loadTrace(e.target.files[0]);
+    e.target.value = "";
+  });
+  $("trace-remove").addEventListener("click", clearTrace);
+  $("trace-show").addEventListener("change", (e) => {
+    state.traceView.shown = e.target.checked;
+    updateTraceUi();
+    layoutTrace();
+  });
+  for (const radio of document.querySelectorAll('input[name="trace-fit"]')) {
+    radio.addEventListener("change", (e) => {
+      state.traceView.fit = e.target.value;
+      layoutTrace();
+    });
+  }
+  $("trace-opacity").addEventListener("input", (e) => {
+    state.traceView.opacity = Number(e.target.value);
+    $("trace-opacity-value").textContent = `${state.traceView.opacity}%`;
+    layoutTrace();
+  });
+  $("trace-blend").addEventListener("change", (e) => {
+    state.traceView.blend = e.target.value;
+    layoutTrace();
+  });
+  // Drag an image onto the page. Anywhere else, a dropped file is ignored rather than opened by
+  // the browser in place of the editor (which would lose the page).
+  const wrap = $("canvas-wrap");
+  const hasFiles = (event) => !!event.dataTransfer && [...event.dataTransfer.types].includes("Files");
+  wrap.addEventListener("dragover", (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    wrap.classList.add("dropping");
+  });
+  wrap.addEventListener("dragleave", () => wrap.classList.remove("dropping"));
+  wrap.addEventListener("drop", (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    wrap.classList.remove("dropping");
+    loadTrace(event.dataTransfer.files[0]);
+  });
+  for (const type of ["dragover", "drop"]) {
+    window.addEventListener(type, (event) => {
+      if (hasFiles(event)) event.preventDefault();
+    });
   }
 }
 
@@ -1423,8 +1561,8 @@ async function pickDevice(message = null) {
   const view = { all: false, picked: null };
   const answer = ask(
     "Sound card for the Minitel",
-    (message ? `<p class="warn">${escapeHtml(message)}</p>` : "") +
-    "<p>Choose the output wired to the Minitel. The choice is saved on this computer.</p>" +
+    (message ? `<p class="warn">${escapeHtml(message)}</p>` : "<p>Choose the output wired to the Minitel.</p>") +
+    "<p>The choice is saved on this computer, for the editor and for <code>mts send</code>.</p>" +
     '<div id="dev-list" class="dev-list" role="radiogroup" aria-label="Output devices"><p>Looking for devices…</p></div>' +
     '<div class="dev-tools"><label id="dev-all-label" hidden><input type="checkbox" id="dev-all"> Show all</label>' +
     '<span class="spacer"></span><button type="button" id="dev-refresh">Refresh</button></div>' +
@@ -1598,6 +1736,7 @@ function bindUi() {
     button.addEventListener("click", () => setTool(button.dataset.tool));
   }
   $("btn-undo").addEventListener("click", undo);
+  bindTrace();
   $("st-device").addEventListener("click", () => {
     if ($("modal").hidden) pickDevice();
   });
@@ -1608,13 +1747,13 @@ function bindUi() {
   canvas.addEventListener("pointermove", pointerMove);
   canvas.addEventListener("pointerup", endStroke);
   canvas.addEventListener("pointercancel", endStroke);
-  canvas.addEventListener("pointerleave", () => { state.hover = null; $("hover").textContent = ""; draw(); });
+  canvas.addEventListener("pointerleave", () => { state.hover = null; $("hover").textContent = ""; drawMarks(); });
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   document.addEventListener("keydown", keyDown);
   document.addEventListener("keyup", (event) => {
     if (event.key === "Shift" && state.shift) {
       state.shift = false;
-      draw();
+      drawMarks();
     }
   });
   window.addEventListener("blur", () => { state.shift = false; });

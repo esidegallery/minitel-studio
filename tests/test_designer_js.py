@@ -361,3 +361,24 @@ def test_tool_shortcuts_match_the_key_code_with_alt_only(tmp_path: Path) -> None
     assert got[13:17] == ["Alt+T", "⌥T", "Alt+H", "⌥H"]
     assert got[17:23] == [True, True, False, False, False, False]
     assert got[23:] == ["Eraser (Alt+X): click", "Eraser (⌥X): click"]
+
+
+# --- trace.js: the tracing image's geometry ------------------------------------------------------
+
+
+def test_trace_geometry_fit_and_fill(tmp_path: Path) -> None:
+    area = (640, 480)  # the page area (40 x 24 cells of 8 x 10) at zoom 2
+    calls = [{"module": "trace.js", "fn": "traceGeometry", "args": [w, h, *area, mode]}
+             for (w, h) in ((160, 60), (300, 600), (320, 240)) for mode in ("fit", "fill")]
+    calls += [{"module": "trace.js", "fn": "isTraceImage", "args": [t, n]} for t, n in (
+        ("image/png", "a.png"), ("image/jpeg", "a.jpg"), ("image/gif", "a.gif"),
+        ("image/webp", "a.webp"), ("", "photo.JPEG"), ("image/svg+xml", "a.svg"),
+        ("text/plain", "a.png"), ("", "notes.txt"))]
+    got = run_js(tmp_path, [], [], calls=calls)["calls"]
+    box = lambda left, top, width, height: {"left": left, "top": top, "width": width, "height": height}  # noqa: E731
+    assert got[0] == box(0, 120, 640, 240)     # wide image, Fit: full width, letterboxed
+    assert got[1] == box(-320, 0, 1280, 480)   # wide image, Fill: full height, sides cropped
+    assert got[2] == box(200, 0, 240, 480)     # tall image, Fit: full height
+    assert got[3] == box(0, -400, 640, 1280)   # tall image, Fill: full width, top and bottom cropped
+    assert got[4] == got[5] == box(0, 0, 640, 480)  # the page's own 4:3: both the same
+    assert got[6:] == [True, True, True, True, True, False, False, False]

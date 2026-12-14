@@ -5,8 +5,11 @@ These catch what the node tests cannot: the page's start-up order, layout, and e
 """
 
 import asyncio
+import base64
 import json
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 import pytest
@@ -535,6 +538,198 @@ async def check_shortcuts(url: str) -> None:
         assert not page.exceptions, page.exceptions
 
 
+# --- Round 3, part 4: the tracing image ----------------------------------------------------------
+
+TRACE = "minitelStudio.trace()"
+
+
+def solid_png(path: Path, width: int, height: int, rgb: tuple[int, int, int]) -> Path:
+    from minitel_studio.emulator.png import encode_png
+
+    path.write_bytes(encode_png(width, height, bytes(rgb) * (width * height)))
+    return path
+
+
+async def choose_file(page: cdp.Cdp, selector: str, path: Path) -> None:
+    """Pick a file in a file input, as the file picker does."""
+    doc = await page.send("DOM.getDocument")
+    node = await page.send("DOM.querySelector", nodeId=doc["root"]["nodeId"], selector=selector)
+    await page.send("DOM.setFileInputFiles", files=[str(path)], nodeId=node["nodeId"])
+
+
+async def screen_rgb(page: cdp.Cdp, x: float, y: float) -> tuple[int, int, int]:
+    """The colour on screen at (x, y): composited, so blending and opacity are included."""
+    shot = await page.send("Page.captureScreenshot", format="png",
+                           clip={"x": round(x), "y": round(y), "width": 1, "height": 1, "scale": 1})
+    data = base64.b64decode(shot["data"])
+    idat, pos = b"", 8
+    while pos < len(data):
+        length, tag = struct.unpack(">I4s", data[pos:pos + 8])
+        if tag == b"IDAT":
+            idat += data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+    raw = zlib.decompress(idat)
+    return tuple(raw[1:4])  # one pixel: whatever the row filter, its bytes are the pixel's
+
+
+async def rect_of(page: cdp.Cdp, selector: str) -> tuple[float, float, float, float]:
+    r = await page.rect(selector)
+    return r["x"], r["y"], r["width"], r["height"]
+
+
+# Every request the page makes, with its body, to show the image never leaves the browser.
+WATCH_REQUESTS = """(() => {
+  const real = window.fetch;
+  window.requests = [];
+  window.fetch = (url, options = {}) => {
+    requests.push([String(url), typeof options.body === 'string' ? options.body : String(options.body ?? '')]);
+    return real(url, options);
+  };
+})()"""
+COMPILED = """(async () => {
+  const r = await fetch('/api/compile', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                        body: JSON.stringify(minitelStudio.page())});
+  const e = await fetch('/api/export.vdt', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                           body: JSON.stringify(minitelStudio.page())});
+  return [(await r.json()).data, btoa(String.fromCharCode(...new Uint8Array(await e.arrayBuffer())))];
+})()"""
+
+
+async def check_trace(url: str, tmp: Path) -> None:
+    wide = solid_png(tmp / "wide-red.png", 160, 60, (255, 0, 0))  # 8:3, wider than the page's 4:3
+    async with cdp.browser(BROWSER, url) as page:
+        await ready(page)
+        await page.send("DOM.enable")
+        assert await page.js(TRACE) is None
+        assert await page.js("document.getElementById('trace').hidden")
+        assert await page.js("document.getElementById('trace-opacity').disabled")
+
+        # A white block on the page, at rows 12-13, columns 20-21 (under the image, Fit or Fill).
+        await page.click("[data-tool=charbrush]")
+        await click_at(page, await cell_xy(page, 12, 20))
+        await click_at(page, await cell_xy(page, 13, 21))
+        before = await page.js("minitelStudio.page()")
+        compiled = await page.js(COMPILED)
+
+        # Load with the file picker: Fit, 50%, Normal by default.
+        await page.js(WATCH_REQUESTS)
+        await choose_file(page, "#trace-input", wide)
+        await page.wait_for(f"{TRACE} !== null")
+        assert await page.js(TRACE) == {"name": "wide-red.png", "width": 160, "height": 60,
+                                        "shown": True, "fit": "fit", "opacity": 50, "blend": "normal"}
+        assert await page.js("document.getElementById('trace-panel').open")
+        assert (await page.js("document.getElementById('trace-img').src")).startswith("blob:")
+
+        # Over the page area only (not row 0), and centred: Fit shows it all, letterboxed.
+        cx, cy, cw, chh = await rect_of(page, "#canvas")
+        zoom = await page.js("Number(document.getElementById('zoom').value)")
+        assert await rect_of(page, "#trace") == (cx, cy + 10 * zoom, 320 * zoom, 240 * zoom)
+        assert await rect_of(page, "#trace-img") == (cx, cy + 10 * zoom + 60 * zoom, 320 * zoom, 120 * zoom)
+        # Fill: covers the area, the sides cropped by the box.
+        await page.click('input[name="trace-fit"][value="fill"]')
+        assert await rect_of(page, "#trace-img") == (cx - 160 * zoom, cy + 10 * zoom, 640 * zoom, 240 * zoom)
+        assert await page.js("getComputedStyle(document.getElementById('trace')).overflow") == "hidden"
+        # It scales with the zoom.
+        await page.js("(() => { const z = document.getElementById('zoom'); z.value = '3';"
+                      " z.dispatchEvent(new Event('change')); })()")
+        cx, cy, _, _ = await rect_of(page, "#canvas")
+        assert await rect_of(page, "#trace") == (cx, cy + 30, 960, 720)
+        assert await rect_of(page, "#trace-img") == (cx - 480, cy + 30, 1920, 720)
+        zoom = 3
+
+        # Opacity and blend mode: applied to the image, and visible on screen.
+        style = "getComputedStyle(document.getElementById('trace-img'))"
+        assert await page.js(f"{style}.opacity") == "0.5"
+        await page.mouse("mouseMoved", 5, 5, buttons=0)  # no hover outline on the probed cells
+        black = (cx + (5 - 0.5) * 8 * zoom, cy + (12 + 0.5) * 10 * zoom)  # an empty (black) cell
+        white = (cx + (20 - 0.5) * 8 * zoom, cy + (12 + 0.5) * 10 * zoom)  # the white block
+        r, g, b = await screen_rgb(page, *black)
+        assert abs(r - 128) <= 2 and g == b == 0, ("red at 50% over black", r, g, b)
+        await page.js("(() => { const s = document.getElementById('trace-blend'); s.value = 'multiply';"
+                      " s.dispatchEvent(new Event('change')); })()")
+        assert await page.js(f"{style}.mixBlendMode") == "multiply"
+        assert await screen_rgb(page, *black) == (0, 0, 0)  # red x black = black
+        r, g, b = await screen_rgb(page, *white)
+        assert r == 255 and abs(g - 128) <= 2 and abs(b - 128) <= 2, ("red x white at 50%", r, g, b)
+        await page.js("(() => { const o = document.getElementById('trace-opacity'); o.value = '100';"
+                      " o.dispatchEvent(new Event('input')); })()")
+        assert await page.js("document.getElementById('trace-opacity-value').textContent") == "100%"
+        assert await screen_rgb(page, *white) == (255, 0, 0)
+        assert await screen_rgb(page, *black) == (0, 0, 0)
+        # The grid stays visible above the image.
+        await page.click("#grid")
+        gx = cx + 10 * 8 * zoom  # the line between columns 10 and 11
+        assert await screen_rgb(page, gx, black[1]) != (0, 0, 0)
+
+        # Drawing works through it: the pointer goes to the page.
+        await page.click("[data-tool=brush]")
+        await click_at(page, await pixel_xy(page, 50, 50))
+        assert (50, 50) in page_pixels((await page.js("minitelStudio.page()"))["layers"])
+        await click_at(page, await pixel_xy(page, 50, 50), modifiers=cdp.ALT)  # Alt erases
+        assert (50, 50) not in page_pixels((await page.js("minitelStudio.page()"))["layers"])
+        await page.key("z", modifiers=SHORTCUT)
+        await page.key("z", modifiers=SHORTCUT)
+        assert await page.js("minitelStudio.page()") == before  # undo works too
+
+        # Hide and show.
+        await page.click("#trace-show")
+        assert await page.js("document.getElementById('trace').hidden")
+        assert "(hidden)" in await page.js("document.getElementById('trace-summary').textContent")
+        await page.click("#trace-show")
+        assert not await page.js("document.getElementById('trace').hidden")
+
+        # Never compiled, exported, saved or sent: the same bytes, and no request carries it.
+        assert await page.js(COMPILED) == compiled
+        await page.js("document.getElementById('page-name').value = 'traced'")
+        await page.js("window.confirm = () => true")
+        await page.click("#btn-save")
+        await page.wait_for("document.getElementById('toast').textContent.startsWith('Saved')")
+        await page.click("#btn-emulator")
+        await asyncio.sleep(0.5)
+        requests = await page.js("requests")
+        assert {u for u, _ in requests} >= {"/api/compile", "/api/export.vdt", "/api/emulator/send"}
+        for url_, body in requests:
+            assert "blob:" not in body and "wide-red" not in body and "data:image" not in body, url_
+        assert await page.js("minitelStudio.trace().name") == "wide-red.png"  # still shown
+
+        # Cleared on New...
+        await page.click("#btn-new")
+        assert await page.js(TRACE) is None
+        assert await page.js("document.getElementById('trace').hidden")
+        assert not await page.js("document.getElementById('trace-img').hasAttribute('src')")
+        assert await page.js("document.getElementById('trace-opacity').disabled")
+        # ...on Load (dragged onto the page this time)...
+        await page.js("""(async () => {
+          const c = document.createElement('canvas'); c.width = 40; c.height = 80;
+          const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+          const dt = new DataTransfer();
+          dt.items.add(new File([blob], 'dropped.png', {type: 'image/png'}));
+          const wrap = document.getElementById('canvas-wrap');
+          wrap.dispatchEvent(new DragEvent('dragover', {dataTransfer: dt, bubbles: true, cancelable: true}));
+          wrap.dispatchEvent(new DragEvent('drop', {dataTransfer: dt, bubbles: true, cancelable: true}));
+        })()""")
+        await page.wait_for(f"{TRACE} !== null")
+        assert (await page.js(TRACE))["name"] == "dropped.png"
+        await page.js("(() => { const s = document.getElementById('load-select'); s.value = 'traced';"
+                      " s.dispatchEvent(new Event('change')); })()")
+        await page.wait_for("document.getElementById('page-name').value === 'traced'")
+        assert await page.js(TRACE) is None
+        # ...and on reload.
+        await choose_file(page, "#trace-input", wide)
+        await page.wait_for(f"{TRACE} !== null")
+        await reload(page)
+        assert await page.js(TRACE) is None
+        assert await page.js("document.getElementById('trace').hidden")
+
+        # Not an image: refused, with a message.
+        await page.send("DOM.enable")
+        notes = solid_png(tmp / "notes.txt", 1, 1, (0, 0, 0))
+        await choose_file(page, "#trace-input", notes)
+        await page.wait_for("document.getElementById('toast').textContent.includes('notes.txt')")
+        assert await page.js(TRACE) is None
+        assert not page.exceptions, page.exceptions
+
+
 def page_pixels(layers: dict) -> set[tuple[int, int]]:
     """The mosaic pixels (80 x 72) that are on, from the page's layers."""
     on = set()
@@ -601,16 +796,19 @@ async def check_brushes(url: str) -> None:
         await page.mouse("mouseMoved", *await pixel_xy(page, 40, 30), buttons=0, modifiers=cdp.SHIFT)
         mx, my = bresenham(5, 5, 40, 30)[17]
         zoom = await page.js("Number(document.getElementById('zoom').value)")
-        probe = f"Array.from(document.getElementById('canvas').getContext('2d').getImageData({(mx * 4 + 2) * zoom}, {(10 + (my // 3) * 10 + sum(MOSAIC_BLOCK_HEIGHTS[: my % 3]) + 1) * zoom}, 1, 1).data)"
-        r, g, b, _ = await page.js(probe)
-        assert b > 100 and r < 90, ("no preview", r, g, b)
+        at = f"{(mx * 4 + 2) * zoom}, {(10 + (my // 3) * 10 + sum(MOSAIC_BLOCK_HEIGHTS[: my % 3]) + 1) * zoom}"
+        probe = f"Array.from(document.getElementById('canvas').getContext('2d').getImageData({at}, 1, 1).data)"
+        marks = f"Array.from(document.getElementById('marks').getContext('2d').getImageData({at}, 1, 1).data)"
+        r, g, b, a = await page.js(marks)
+        assert b > 200 and r < 120 and a > 0, ("no preview", r, g, b, a)
         await click_at(page, await pixel_xy(page, 40, 30), modifiers=cdp.SHIFT)
         await page.key("Shift", phases=("keyUp",))
         layers = (await page.js("minitelStudio.page()"))["layers"]
         assert page_pixels(layers) == set(bresenham(5, 5, 40, 30))
         assert await page.js(UNDO_DEPTH) == depth + 1  # the line is one undo step
         r, g, b, _ = await page.js(probe)
-        assert (r, g, b) == (255, 255, 255), "the pixel is drawn, and the preview is gone"
+        assert (r, g, b) == (255, 255, 255), "the pixel is drawn"
+        assert (await page.js(marks))[3] == 0, "the preview is gone"
 
         # Shift + right button erases along the line (a horizontal one, so both ways match).
         await click_at(page, await pixel_xy(page, 10, 60))
@@ -738,3 +936,7 @@ def test_home_end_and_wrap_whole_words(tmp_path: Path) -> None:
 
 def test_alt_letter_selects_a_tool(tmp_path: Path) -> None:
     run_in_designer(tmp_path, check_shortcuts)
+
+
+def test_tracing_image(tmp_path: Path) -> None:
+    run_in_designer(tmp_path, lambda url: check_trace(url, tmp_path))

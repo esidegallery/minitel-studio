@@ -756,3 +756,26 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
   checked with real keys here; it shares Edge's keyboard handling (both are Chromium). On macOS,
   the CI's browser tests send the Option characters (†, ∫, ˙, ≈, π) with their key codes in Chrome;
   **Safari** and real Mac keyboards are a hardware check (HARDWARE.md).
+
+## 2026-12-14: The tracing image: an `<img>` under the marks, blended by CSS, never kept
+- **Decision:** the Trace image section loads a picture (file picker, or dropped on the page) into
+  an `<img>` placed over the page canvas, sized to the 40 × 24 page area (not row 0) by Fit or
+  Fill and centred (`js/trace.js`). Its opacity and blend mode are CSS (`opacity`,
+  `mix-blend-mode`), and `pointer-events: none` lets clicks through. The grid, warnings, hover,
+  line preview and caret moved from the page canvas to a second transparent canvas, `#marks`,
+  above the image, so they stay visible. The picture is held only as an object URL
+  (`URL.createObjectURL`), which is revoked on Remove, New, Load and Upload; nothing stores it, so
+  a reload forgets it too.
+- **Options considered:** drawing the image into the page canvas with `globalCompositeOperation`
+  (the same blend modes); a CSS `background-image` on the canvas box; reading the file as a data
+  URL.
+- **Why:** with the `<img>`, the page canvas is redrawn as before and the browser does the
+  scaling and blending, also when zooming; drawing into the canvas would mean redrawing the
+  picture on every edit and every blink. A background sits under the page, so Multiply and the
+  others would not apply to it. The box around the image has no stacking context of its own
+  (no `opacity`, `transform` or `isolation` on it), so the blend applies to the page canvas
+  below, which is what Multiply needs. An object URL keeps the file out of the page's text and
+  memory copies, and nothing in the page model refers to it, so it cannot be saved, compiled,
+  exported or sent; the browser test checks that no request carries it. Safari has supported
+  `mix-blend-mode` on images since version 8 and object URLs for longer; the Safari check is in
+  HARDWARE.md.

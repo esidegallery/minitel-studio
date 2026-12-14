@@ -145,6 +145,12 @@ Pictures in [`docs/hardware/2026-12-08/`](hardware/2026-12-08/):
 - [ ] **Windows, Chrome:** the same five with Alt; Chrome's menu must not open (Edge checked with
       `tools/shortcut_check.py`; Chrome is not installed on Tim's PC).
 
+### Round 3 checks (tracing image, on the Mac)
+- [ ] **Safari:** open Trace image, Load image… a photo (JPEG or PNG, also one from the iPhone if
+      it is a JPEG). Then drag a picture from Finder onto the page. Opacity and each blend mode
+      change the picture; the grid stays visible; drawing over it works.
+- [ ] Reload the page (⌘R): the picture is gone.
+
 ### Round 2 checks (Test card 2)
 Click **Test card 2** in the editor (next to Send test card), or run `mts demo --card 2`, and
 photograph the Minitel. Each line says what it expects. The emulator's version is

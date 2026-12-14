@@ -76,6 +76,9 @@ In the editor's bottom bar, **Audio:** names the sound card Minitel Studio sends
 - The **Character brush** paints whole squares with one character: type a key or click a
   character on the right to choose it.
 - With either brush, hold **Shift** and click to draw a straight line from the last point.
+- **Trace image** (on the right): load a picture, or drag one onto the page, to draw over it.
+  Choose Fit or Fill, its opacity and a blend mode (Multiply works well for dark lines on white).
+  It is only shown in the editor: it is never saved or sent, and it goes on New, Load or reload.
 - Keyboard shortcuts for the tools: **⌥T** Text, **⌥B** Mosaic brush, **⌥H** Character brush,
   **⌥X** Eraser, **⌥P** Eyedropper (⌥ is the Option key).
 - **Send to emulator** shows the page on the Virtual Minitel, at the Minitel's real speed.

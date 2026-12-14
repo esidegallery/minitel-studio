@@ -201,7 +201,8 @@ class Cdp:
 # Stand-ins for the server's /api/minitel/* routes, so no sound is played: the test checks what
 # the page asks for, and in which order. window.calls records the requests; window.stub is the
 # state: stub.device (the device in use, or null), stub.missing (a saved device that is not
-# plugged in), stub.devices (the picker's list) and stub.chosen (the last choice saved).
+# plugged in), stub.devices (the picker's list), stub.hidden (how many "Show all" would add) and
+# stub.chosen (the last choice saved).
 MINITEL_STUB = """(() => {
   const real = window.fetch;
   const json = (body, status = 200) => new Response(JSON.stringify(body),
@@ -222,7 +223,7 @@ MINITEL_STUB = """(() => {
     return {device, deviceError: error, needsChoice: !device, missing: device ? null : stub.missing, configured: null};
   };
   window.fetch = async (url, options = {}) => {
-    const connected = calls.includes('send') && calls.at(-1) !== 'hangup';
+    const connected = calls.lastIndexOf('send') > calls.lastIndexOf('hangup');
     if (url === '/api/minitel/device' && options.method === 'PUT') {
       calls.push('choose');
       const body = JSON.parse(options.body);
@@ -237,7 +238,7 @@ MINITEL_STUB = """(() => {
     if (url.startsWith('/api/minitel/devices')) {
       calls.push('devices');
       const current = (d) => !!stub.device && stub.device.startsWith(`${d.name} (${d.hostApi}`);
-      return json({...status(), devices: stub.devices.map((d) => ({...d, current: current(d)})), hidden: 0,
+      return json({...status(), devices: stub.devices.map((d) => ({...d, current: current(d)})), hidden: stub.hidden || 0,
                    showingAll: url.includes('all=1'), preferredHostApi: 'Windows WASAPI', saved: stub.chosen,
                    settingsFile: 'settings.json', state: connected ? 'connecting' : 'idle'});
     }

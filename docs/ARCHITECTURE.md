@@ -216,6 +216,11 @@ the Virtual Minitel), `js/model.js` (the page and its editing rules), `js/blink.
 for blinking), `js/paste.js` (converting and laying out pasted text), `js/lines.js` (the
 brushes' Shift lines) and `js/editor.js` (the UI). `tests/test_designer_js.py` runs renderer and
 model under node and compares them with Python, and unit-tests paste and lines there too.
+Round 3 (2026-12-14) added `GET /api/minitel/devices` (the outputs, `?all=1` for every host API,
+`?rescan=1` to look again) and `PUT /api/minitel/device` (save the choice), backed by
+`settings.py` (a per-user `settings.json` outside the app folder, DECISIONS.md 2026-12-14);
+`js/shortcuts.js` (the Alt/⌥+letter tool shortcuts) and `js/trace.js` (the tracing image's
+file types and Fit/Fill geometry). The tracing image is never sent to the server.
 The plan below is the full designer; what the MVP leaves out is listed in §9.
 
 - `mts designer [--pages DIR]` starts aiohttp on `http://127.0.0.1:8370` and opens the browser.
