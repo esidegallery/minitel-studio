@@ -521,8 +521,11 @@ async def check_shortcuts(url: str) -> None:
         name = await page.js("document.getElementById('page-name').value")
         await alt_key(page, "X")
         assert await page.js(TOOL) == "brush"
-        assert await page.js("document.getElementById('page-name').value") == name
+        # The key goes to the box as usual: on a Mac, Option+X types its character there.
+        typed = name + OPTION_CHARS["X"] if MAC else name
+        assert await page.js("document.getElementById('page-name').value") == typed
         assert await page.js("document.activeElement.id") == "page-name"
+        await page.js(f"document.getElementById('page-name').value = {json.dumps(name)}")
 
         # Alt+click still erases with the Mosaic brush, and picks a character with the Eyedropper.
         await page.js("document.getElementById('canvas-wrap').focus()")
