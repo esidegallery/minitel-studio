@@ -190,23 +190,72 @@ async def check_blink(url: str) -> None:
 MODAL_TEXT = "document.getElementById('modal').hidden ? null : document.getElementById('modal-body').innerText"
 
 
+MODAL_TITLE = "document.getElementById('modal').hidden ? null : document.getElementById('modal-title').textContent"
+DEVICE_LIST = "!document.getElementById('modal').hidden && !!document.querySelector('#dev-list input')"
+NO_CHOICE = ("No sound card is chosen for the Minitel, and no USB PnP Sound Device is plugged in. "
+             "Choose the output wired to the Minitel.")
+
+
 async def check_send_flow(url: str) -> None:
     async with cdp.browser(BROWSER, url) as page:
         await ready(page)
         await page.js(cdp.MINITEL_STUB)
 
-        # The card is missing: a clear message, and nothing is sent.
-        await page.js("stub.card = false")
+        # No sound card chosen, and no USB PnP card: the device list opens instead of sending.
+        await page.js("stub.device = null")
         await page.click("#btn-minitel")
-        await page.wait_for("!document.getElementById('modal').hidden")
-        assert await page.js(MODAL_TEXT) == (
-            "Sound card not found: plug in the USB sound card (USB PnP Sound Device), then try again.")
-        await page.click("#modal-ok")
-        assert await page.js("calls") == ["device"]
-        await page.wait_for("document.getElementById('st-device').textContent === 'Audio: USB sound card not found'")
+        await page.wait_for(DEVICE_LIST)
+        assert await page.js(MODAL_TITLE) == "Sound card for the Minitel"
+        assert await page.js("document.querySelector('#modal-body p.warn').textContent") == NO_CHOICE
+        assert await page.js("document.getElementById('modal-ok').textContent") == "Use this device"
+        names = await page.js("[...document.querySelectorAll('#dev-list label')].map((l) =>"
+                              " [l.querySelector('span').textContent, l.querySelector('small').textContent])")
+        assert names == [["Speakers (Realtek(R) Audio)", "Windows WASAPI · system default"],
+                         ["Headphones (Behringer UCA202)", "Windows WASAPI"]], names
+        assert await page.js("document.getElementById('dev-all-label').hidden")  # nothing more to show
+        await page.click("#modal-cancel")
+        assert await page.js("calls") == ["device", "devices"], "nothing may be sent"
+        await page.wait_for("document.getElementById('st-device').textContent === 'Audio: choose a sound card'")
+        assert await page.js("document.getElementById('st-device').classList.contains('warn')")
 
-        # With the card: OK first, then the carrier starts at once and the countdown runs.
-        await page.js("stub.card = true; calls.length = 0")
+        # Choose one: it is saved, and the usual dialog names it. Then OK sends.
+        await page.js("calls.length = 0")
+        await page.click("#btn-minitel")
+        await page.wait_for(DEVICE_LIST)
+        await page.click('#dev-list input[data-name="Headphones (Behringer UCA202)"]')
+        await page.click("#modal-ok")
+        await page.wait_for("document.getElementById('modal-title').textContent === 'Send this page to the Minitel'")
+        assert await page.js("calls") == ["device", "devices", "choose"]
+        assert await page.js("stub.chosen") == {"name": "Headphones (Behringer UCA202)", "hostApi": "Windows WASAPI"}
+        assert "Sending to: Headphones (Behringer UCA202) (Windows WASAPI, #7)" in await page.js(MODAL_TITLE.replace("modal-title", "modal-body").replace("textContent", "innerText"))
+        await page.click("#modal-cancel")
+        assert "send" not in await page.js("calls")
+        await page.wait_for("document.getElementById('st-device').textContent === "
+                            "'Audio: Headphones (Behringer UCA202) (Windows WASAPI, #7)'")
+
+        # The saved device is unplugged: "<name> not found", and the list opens.
+        await page.js("stub.device = null; stub.missing = 'Headphones (Behringer UCA202)'; calls.length = 0")
+        await page.click("#btn-testcard")
+        await page.wait_for(DEVICE_LIST)
+        assert await page.js("document.querySelector('#modal-body p.warn').textContent") == (
+            "Headphones (Behringer UCA202) not found: plug it in, or choose another output.")
+        await page.wait_for("document.getElementById('st-device').textContent === "
+                            "'Audio: Headphones (Behringer UCA202) not found'")
+        await page.key("Escape")
+        assert "send" not in await page.js("calls")
+
+        # The status bar's Audio button opens the list too; Refresh looks again.
+        await page.js("stub.device = 'USB PnP Sound Device (test)'; stub.missing = null; calls.length = 0")
+        await page.click("#st-device")
+        await page.wait_for(DEVICE_LIST)
+        assert await page.js("document.querySelector('#modal-body p.warn')") is None
+        await page.click("#dev-refresh")
+        await page.wait_for("calls.length === 2")
+        assert await page.js("calls") == ["devices", "devices"]
+        await page.click("#modal-cancel")
+
+        # With a card: OK first, then the carrier starts at once and the countdown runs.
+        await page.js("calls.length = 0")
         await page.click("#btn-minitel")
         await page.wait_for("!document.getElementById('modal').hidden")
         text = await page.js(MODAL_TEXT)

@@ -125,6 +125,17 @@ main { flex: 1; display: flex; min-height: 0; }
   font-variant-numeric: tabular-nums;
 }
 #st-state.connecting, #st-state.connected { color: #7ddc7d; }
+button.device { background: none; border: 1px solid transparent; color: inherit; padding: 1px 6px; }
+button.device:hover { border-color: var(--line); color: var(--text); }
+button.device::after { content: " ▾"; }
 #st-device.warn { color: var(--warn); }
+.modal-box p.warn { color: var(--warn); }
+.dev-list { max-height: 46vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; margin: 8px 0; }
+.dev-list p { margin: 8px 10px; }
+.dev-list label { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; cursor: pointer; }
+.dev-list label:hover { background: var(--panel2); }
+.dev-list label small { color: var(--dim); margin-left: auto; white-space: nowrap; }
+.dev-tools { display: flex; align-items: center; gap: 8px; }
+.modal-box .note { color: var(--dim); font-size: 12px; margin: 8px 0 0; }
 .countdown { font-size: 1.1em; }
 .countdown .count { font-size: 2em; font-weight: 700; margin-left: 0.3em; vertical-align: middle; }

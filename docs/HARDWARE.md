@@ -6,6 +6,11 @@ Interface: USB audio interface → phone jack, wired as on https://hxc2001.free.
 
 Record what has actually been seen on the device. Tim fills this in, and Claude Code adds checklist items.
 
+**Any sound card** can be used (Round 3): it must be wired like the hxc2001 circuit above, with
+its **output volume at 100%** (the page is sent at −3 dBFS, as in the hxc test WAVs). Choose it
+in the editor (click **Audio** in the status bar) or with `mts send --device`; a "USB PnP Sound
+Device" is used without asking.
+
 ## Windows audio setup (do this before any test)
 - [ ] Sound settings → the interface's output and input → Properties → **disable all enhancements / audio effects**.
 - [ ] Advanced → default format **48000 Hz, 16-bit**, on both input and output.
@@ -104,8 +109,8 @@ Pictures in [`docs/hardware/2026-12-08/`](hardware/2026-12-08/):
       default output (the device is named in Terminal and in the editor's status bar). (2026-12-08)
 - [x] With the card unplugged at start, plugging it in and clicking Send again works without
       restarting the app. (2026-12-08)
-- [ ] With the card unplugged, Send says "Sound card not found: plug in the USB sound card (USB
-      PnP Sound Device), then try again." and nothing plays through the Mac's speakers.
+- [ ] With the card unplugged, Send opens the device list (Round 3: it used to say "Sound card
+      not found") and nothing plays through the Mac's speakers.
 - [x] Carrier first: click **OK**, press **Connexion/Fin** during the countdown: the Minitel shows
       **C** and the page follows after 6 s of carrier (PROTOCOL.md §4 [V]). (2026-12-08)
 - [ ] **Cancel** during the countdown stops the carrier: the Minitel goes back to **F**.
@@ -117,6 +122,19 @@ Pictures in [`docs/hardware/2026-12-08/`](hardware/2026-12-08/):
 - [x] The test card matches the editor's Virtual Minitel (photo of both), apart from ↑ for `^`,
       `_` for § and ß, and the heavier underline. (2026-12-08)
 - [x] "Blink" on the test card blinks on the Minitel: 1 s shown, 1 s hidden (PROTOCOL.md §9 [V]).
+
+### Round 3 checks (choosing the sound card)
+- [ ] **Windows, WASAPI:** Send test card from the editor on Tim's PC. The status bar should now
+      say "Headphones (USB PnP Sound Device) (Windows WASAPI, #…)" (it used to pick MME). Does
+      the Minitel connect and show the page with no error blocks? The stream asks for a 0.2 s
+      buffer (WASAPI's own "high" was 0.022 s); note any `underflows` warning in the log.
+- [ ] **Mac:** click **Audio** in the status bar: the list shows Core Audio outputs only, with
+      the USB card ticked. Choose it, close Minitel Studio, start it again from the Desktop icon:
+      still chosen (the choice is in `~/Library/Application Support/Minitel Studio`).
+- [ ] With a device chosen, unplug it and click Send: "… not found" and the list opens; nothing
+      plays through the speakers. Plug it in, click **Refresh**: it is listed again.
+- [ ] If another USB card is available: choose it in the list and send the test card (with its
+      output at 100%).
 
 ### Round 2 checks (Test card 2)
 Click **Test card 2** in the editor (next to Send test card), or run `mts demo --card 2`, and

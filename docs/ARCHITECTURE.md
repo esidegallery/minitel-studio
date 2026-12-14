@@ -289,7 +289,7 @@ The plan below is the full designer; what the MVP leaves out is listed in §9.
 |---|---|
 | `mts devices` | List audio devices and host APIs |
 | `mts wav PAGE -o out.wav` | Page (`.mtp.json` or `.vdt`) → WAV with preamble |
-| `mts send PAGE [--hold]` | Send it live through the USB card (send-only; `--hold` keeps the carrier until Ctrl+C) |
+| `mts send PAGE [--hold] [--device D]` | Send it live through the sound card (send-only; `--hold` keeps the carrier until Ctrl+C; the device as the editor chooses it, see DECISIONS.md 2026-12-14) |
 | `mts decode in.wav [--baud 1200\|75]` | Demodulate a recording, dump the bytes and parsed events |
 | `mts analyse in.wav` | Spectrogram summary: tones, durations, levels (for preamble measurement) |
 | `mts term` | Interactive raw terminal: answer, then PC keystrokes go to the Minitel and Minitel keys are printed |

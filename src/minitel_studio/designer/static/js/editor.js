@@ -1277,14 +1277,20 @@ async function sendToMinitel(body, what) {
     }
     showDevice(device);
     if (!device.device) {
-      await ask("Cannot send to the Minitel", `<p>${escapeHtml(device.deviceError)}</p>`, false);
-      return;
+      if (!device.needsChoice) {
+        await ask("Cannot send to the Minitel", `<p>${escapeHtml(device.deviceError)}</p>`, false);
+        return;
+      }
+      // No sound card chosen (or the chosen one is unplugged): choose one first. Nothing is
+      // sent until one is chosen and the next dialog is confirmed.
+      device = await pickDevice(device.deviceError);
+      if (!device || !device.device) return;
     }
     const ok = await ask(
       `Send ${what} to the Minitel`,
       `<ol><li>Click <b>OK</b>.</li><li>Within ${spec.send.connectWindowS} seconds, press ` +
       "<b>Connexion/Fin</b> on the Minitel.</li></ol>" +
-      `<p>Sound goes to: <b>${escapeHtml(device.device)}</b></p>`,
+      `<p>Sending to: <b>${escapeHtml(device.device)}</b></p>`,
     );
     if (!ok) return;
   }
@@ -1364,9 +1370,103 @@ function showDevice(s) {
   const device = $("st-device");
   device.textContent = s.device
     ? `Audio: ${s.device}`
-    : s.cardMissing ? "Audio: USB sound card not found" : "Audio: no output device";
-  device.title = s.deviceError || "The USB sound card used for Send to Minitel";
+    : s.missing ? `Audio: ${s.missing} not found`
+      : s.needsChoice ? "Audio: choose a sound card" : "Audio: no output device";
+  device.title = (s.deviceError ? `${s.deviceError}\n` : "") +
+    "The sound card used for Send to Minitel: click to choose another";
   device.classList.toggle("warn", !s.device);
+}
+
+// The sound card picker: the output devices (WASAPI's on Windows, Core Audio's on a Mac; "Show
+// all" adds the other host APIs), Refresh, and the choice, which the server saves outside the app
+// folder. Resolves with the new device status, or null if nothing was chosen.
+async function pickDevice(message = null) {
+  const view = { all: false, picked: null };
+  const answer = ask(
+    "Sound card for the Minitel",
+    (message ? `<p class="warn">${escapeHtml(message)}</p>` : "") +
+    "<p>Choose the output wired to the Minitel. The choice is saved on this computer.</p>" +
+    '<div id="dev-list" class="dev-list" role="radiogroup" aria-label="Output devices"><p>Looking for devices…</p></div>' +
+    '<div class="dev-tools"><label id="dev-all-label" hidden><input type="checkbox" id="dev-all"> Show all</label>' +
+    '<span class="spacer"></span><button type="button" id="dev-refresh">Refresh</button></div>' +
+    '<p id="dev-note" class="note"></p>',
+    true,
+    "Use this device",
+  );
+  const load = async (rescan) => {
+    $("dev-refresh").disabled = true;
+    try {
+      const list = await getJSON(`/api/minitel/devices?all=${view.all ? 1 : 0}&rescan=${rescan ? 1 : 0}`);
+      renderDeviceList(list, view);
+      showDevice(list);
+    } catch (e) {
+      $("dev-list").innerHTML = `<p class="warn">${escapeHtml(e.message)}</p>`;
+    } finally {
+      $("dev-refresh").disabled = false;
+    }
+  };
+  $("dev-all").addEventListener("change", (e) => {
+    view.all = e.target.checked;
+    load(false);
+  });
+  $("dev-refresh").addEventListener("click", () => load(true));
+  $("dev-list").addEventListener("change", (e) => {
+    view.picked = { name: e.target.dataset.name, hostApi: e.target.dataset.hostApi };
+  });
+  load(true); // a card plugged in since is listed
+  if (!(await answer)) return null;
+  if (!view.picked) {
+    toast("No sound card chosen.");
+    return null;
+  }
+  let status;
+  try {
+    status = await request("PUT", "/api/minitel/device", view.picked);
+  } catch (e) {
+    toast(`Not chosen: ${e.message}`, true);
+    return null;
+  }
+  showDevice(status);
+  toast(status.configured
+    ? `Saved, but device_out in minitel.toml still chooses ${status.device || status.configured}.`
+    : `Minitel sound card: ${status.device}`, !!status.configured);
+  return status;
+}
+
+function renderDeviceList(list, view) {
+  const box = $("dev-list");
+  box.textContent = "";
+  if (!list.devices.length) {
+    box.innerHTML = "<p>No output devices found. Plug in the sound card, then click <b>Refresh</b>.</p>";
+  }
+  // Keep the user's selection across Refresh and Show all; otherwise select the device in use.
+  const wanted = view.picked || list.devices.find((d) => d.current) || null;
+  view.picked = null;
+  for (const d of list.devices) {
+    const label = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "dev";
+    radio.dataset.name = d.name;
+    radio.dataset.hostApi = d.hostApi;
+    if (wanted && wanted.name === d.name && wanted.hostApi === d.hostApi) {
+      radio.checked = true;
+      view.picked = { name: d.name, hostApi: d.hostApi };
+    }
+    const name = document.createElement("span");
+    name.textContent = d.name;
+    const api = document.createElement("small");
+    api.textContent = d.hostApi + (d.systemDefault ? " · system default" : "");
+    label.append(radio, name, api);
+    box.append(label);
+  }
+  $("dev-all-label").hidden = !(list.hidden > 0 || list.showingAll);
+  $("dev-all").checked = list.showingAll;
+  const notes = [];
+  if (list.hidden > 0) notes.push(`${list.hidden} more under other host APIs: tick Show all to see them.`);
+  if (list.configured) notes.push(`device_out = "${list.configured}" in minitel.toml overrides this choice.`);
+  if (list.state && list.state !== "idle") notes.push("The Minitel is connected: a new choice is used after Hang up.");
+  $("dev-note").textContent = notes.join(" ");
 }
 
 let statusTimer = null;
@@ -1396,15 +1496,17 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
-function ask(title, html, withCancel = true) {
+function ask(title, html, withCancel = true, okLabel = "OK") {
   return new Promise((resolve) => {
     $("modal-title").textContent = title;
     $("modal-body").innerHTML = html;
+    $("modal-ok").textContent = okLabel;
     $("modal-cancel").hidden = !withCancel;
     $("modal").hidden = false;
     $("modal-ok").focus();
     const done = (value) => {
       $("modal").hidden = true;
+      $("modal-ok").textContent = "OK";
       $("modal-ok").onclick = null;
       $("modal-cancel").onclick = null;
       document.removeEventListener("keydown", onKey, true);
@@ -1439,6 +1541,9 @@ function bindUi() {
     button.addEventListener("click", () => setTool(button.dataset.tool));
   }
   $("btn-undo").addEventListener("click", undo);
+  $("st-device").addEventListener("click", () => {
+    if ($("modal").hidden) pickDevice();
+  });
   $("btn-redo").addEventListener("click", redo);
 
   const canvas = $("canvas");

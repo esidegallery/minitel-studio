@@ -40,8 +40,9 @@ class AudioConfig:
     """Audio interface settings. See ARCHITECTURE.md §4.5 for the two modes."""
 
     # Device index (int) or case-insensitive name substring (str) from `mts devices`.
-    # device_in None: the system default input. device_out None: the USB sound card
-    # ("USB PnP Sound Device"), and never the system default: without it nothing is sent.
+    # device_in None: the system default input. device_out None: the output chosen in the
+    # editor (settings.py), else a "USB PnP Sound Device", else the user is asked. Never the
+    # system default. When set, device_out wins over the editor's choice.
     device_in: int | str | None = None
     device_out: int | str | None = None
     # "split": separate input and output streams (works when the USB card appears as two
@@ -296,7 +297,7 @@ def _toml_value(value: Any) -> str:
 
 _UNSET_MEANING = {
     "device_in": "system default input device",
-    "device_out": "the USB sound card (USB PnP Sound Device); never the system default",
+    "device_out": "the output chosen in the editor, else a USB PnP Sound Device; never the system default",
     "host_api": "PortAudio's default host API",
 }
 

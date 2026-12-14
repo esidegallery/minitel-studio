@@ -9,6 +9,7 @@ import asyncio
 import base64
 import contextlib
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -48,11 +49,15 @@ def free_port() -> int:
 @contextlib.contextmanager
 def designer(pages: Path, port: int) -> Iterator[subprocess.Popen]:
     """Run ``mts designer`` (no browser) until the block ends; waits until it answers."""
+    # Its own settings file (the chosen sound card), never the user's real one. The tests set
+    # MTS_SETTINGS already (conftest.py); the screenshot tool gets one next to its pages.
+    env = {**os.environ}
+    env.setdefault("MTS_SETTINGS", str(pages.parent / "settings.json"))
     proc = subprocess.Popen(
         [sys.executable, "-m", "minitel_studio", "designer", "--no-browser", "--port", str(port),
          "--pages", str(pages)],
         cwd=pages.parent, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-        encoding="utf-8", errors="replace",
+        encoding="utf-8", errors="replace", env=env,
     )
     try:
         for _ in range(150):
@@ -187,23 +192,57 @@ class Cdp:
 
 
 # Stand-ins for the server's /api/minitel/* routes, so no sound is played: the test checks what
-# the page asks for, and in which order. window.calls records the requests.
+# the page asks for, and in which order. window.calls records the requests; window.stub is the
+# state: stub.device (the device in use, or null), stub.missing (a saved device that is not
+# plugged in), stub.devices (the picker's list) and stub.chosen (the last choice saved).
 MINITEL_STUB = """(() => {
   const real = window.fetch;
-  const json = (body) => new Response(JSON.stringify(body), {headers: {'Content-Type': 'application/json'}});
+  const json = (body, status = 200) => new Response(JSON.stringify(body),
+    {status, headers: {'Content-Type': 'application/json'}});
   window.calls = [];
-  window.stub = {card: true, startsIn: 6};
-  window.fetch = async (url, options) => {
-    const card = window.stub.card;
-    const device = card ? 'USB PnP Sound Device (test)' : null;
-    const error = card ? null : 'Sound card not found: plug in the USB sound card (USB PnP Sound Device), then try again.';
+  window.stub = {
+    device: 'USB PnP Sound Device (test)', missing: null, startsIn: 6, chosen: null,
+    devices: [
+      {index: 1, name: 'Speakers (Realtek(R) Audio)', hostApi: 'Windows WASAPI', systemDefault: true},
+      {index: 7, name: 'Headphones (Behringer UCA202)', hostApi: 'Windows WASAPI', systemDefault: false},
+    ],
+  };
+  const status = () => {
+    const device = stub.device;
+    const error = device ? null : stub.missing
+      ? `${stub.missing} not found: plug it in, or choose another output.`
+      : 'No sound card is chosen for the Minitel, and no USB PnP Sound Device is plugged in. Choose the output wired to the Minitel.';
+    return {device, deviceError: error, needsChoice: !device, missing: device ? null : stub.missing, configured: null};
+  };
+  window.fetch = async (url, options = {}) => {
     const connected = calls.includes('send') && calls.at(-1) !== 'hangup';
-    if (url === '/api/minitel/device') { calls.push('device'); return json({device, deviceError: error, cardMissing: !card, state: 'idle'}); }
-    if (url === '/api/minitel/send') { calls.push('send'); return json({size: 449, seconds: window.stub.startsIn + 3.7, startsIn: window.stub.startsIn, state: 'connecting'}); }
+    if (url === '/api/minitel/device' && options.method === 'PUT') {
+      calls.push('choose');
+      const body = JSON.parse(options.body);
+      const d = stub.devices.find((x) => x.name === body.name && x.hostApi === body.hostApi);
+      if (!d) return json({error: 'not an output device now'}, 400);
+      stub.chosen = body;
+      stub.device = `${d.name} (${d.hostApi}, #${d.index})`;
+      stub.missing = null;
+      return json({...status(), state: 'idle'});
+    }
+    if (url === '/api/minitel/device') { calls.push('device'); return json({...status(), state: 'idle'}); }
+    if (url.startsWith('/api/minitel/devices')) {
+      calls.push('devices');
+      const current = (d) => !!stub.device && stub.device.startsWith(`${d.name} (${d.hostApi}`);
+      return json({...status(), devices: stub.devices.map((d) => ({...d, current: current(d)})), hidden: 0,
+                   showingAll: url.includes('all=1'), preferredHostApi: 'Windows WASAPI', saved: stub.chosen,
+                   settingsFile: 'settings.json', state: connected ? 'connecting' : 'idle'});
+    }
+    if (url === '/api/minitel/send') {
+      calls.push('send');
+      if (!stub.device) return json({error: status().deviceError, ...status()}, 503);
+      return json({size: 449, seconds: window.stub.startsIn + 3.7, startsIn: window.stub.startsIn, state: 'connecting'});
+    }
     if (url === '/api/minitel/hangup') { calls.push('hangup'); return json({state: 'idle'}); }
     if (url === '/api/status') {
-      const status = await (await real(url, options)).json();
-      return json({...status, device, deviceError: error, cardMissing: !card, state: connected ? 'connecting' : 'idle', startsIn: 1});
+      const real_status = await (await real(url, options)).json();
+      return json({...real_status, ...status(), state: connected ? 'connecting' : 'idle', startsIn: 1});
     }
     return real(url, options);
   };

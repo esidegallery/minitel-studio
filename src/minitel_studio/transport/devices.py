@@ -11,7 +11,10 @@ import re
 import sys
 from dataclasses import dataclass, field
 from types import ModuleType
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from minitel_studio.settings import SavedDevice
 
 # On Windows, list these host APIs first (most useful for us), then the rest in PortAudio order.
 PREFERRED_HOST_APIS = ("WASAPI", "MME")
@@ -22,11 +25,6 @@ MME_NAME_LIMIT = 31
 
 class AudioUnavailable(Exception):
     """sounddevice or PortAudio cannot be used. The message is user-facing, with a fix."""
-
-
-class CardNotFound(AudioUnavailable):
-    """No output device is named like the USB card, and ``device_out`` is not set: we refuse to
-    play to anything else (a laptop's speakers) rather than send the page nowhere useful."""
 
 
 def load_sounddevice() -> ModuleType:
@@ -71,6 +69,8 @@ class Device:
     max_input_channels: int
     max_output_channels: int
     default_samplerate: float
+    # PortAudio's "high" output latency for this device, in seconds (0 when unknown).
+    default_high_output_latency: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -127,6 +127,7 @@ def query_devices(sd: ModuleType) -> DeviceSnapshot:
                 max_input_channels=d["max_input_channels"],
                 max_output_channels=d["max_output_channels"],
                 default_samplerate=d["default_samplerate"],
+                default_high_output_latency=float(d.get("default_high_output_latency", 0.0)),
             )
             for d in sd.query_devices()
         ]
@@ -170,6 +171,7 @@ def format_devices(
     platform: str = sys.platform,
     chosen: "OutputChoice | None" = None,
     chosen_error: str | None = None,
+    saved_note: str | None = None,
 ) -> str:
     """Render the device list, grouped by host API, with defaults marked and setup notes.
 
@@ -219,9 +221,12 @@ def format_devices(
 
     out.append("")
     if chosen is not None:
-        out.append(f"Minitel output ({chosen.why}): {chosen.name()}")
+        why = "chosen in the editor" if chosen.why == "saved" else chosen.why
+        out.append(f"Minitel output ({why}): {chosen.name()}")
     elif chosen_error:
         out.append(f"Minitel output: none. {chosen_error}")
+    if saved_note:
+        out.append(saved_note)
     out.append("")
     out.append("Notes:")
     out.append(
@@ -241,6 +246,10 @@ def format_devices(
         out.append(
             f"- MME cuts names to {MME_NAME_LIMIT} characters, so match on the start of the name."
         )
+        out.append(
+            "- The editor's device list shows WASAPI outputs (\"Show all\" adds the rest), and\n"
+            "  names are searched under WASAPI first."
+        )
     elif platform == "darwin":
         out.append(
             "- If recordings come out silent, allow Microphone access for your terminal app:\n"
@@ -254,19 +263,37 @@ def format_devices(
 # --- choosing the output device (``mts send``, the designer) --------------------------------
 
 # The USB card used on the Minitel rig, as macOS names it (HARDWARE.md, 2026-12-03). Windows
-# shows it as e.g. "Speakers (USB PnP Sound Device)", which MME may cut short.
+# shows it as e.g. "Speakers (USB PnP Sound Device)", which MME may cut short. With nothing
+# configured or chosen, it is used if it is plugged in; any other output must be chosen.
 USB_CARD_NAME = "USB PnP Sound Device"
-CARD_NOT_FOUND = (
-    f"Sound card not found: plug in the USB sound card ({USB_CARD_NAME}), then try again."
+NO_CHOICE = (
+    f"No sound card is chosen for the Minitel, and no {USB_CARD_NAME} is plugged in. "
+    "Choose the output wired to the Minitel."
 )
+NO_OUTPUTS = "No audio output devices found. Plug in the sound card wired to the Minitel."
 _MIN_CUT_MATCH = 8  # a name cut by MME must still show this much of the wanted name
+
+# The host API whose devices the picker lists by default, and which is searched first, per
+# platform (DECISIONS.md 2026-12-14). Windows: WASAPI (full names, one entry per output, no
+# "Sound Mapper" stand-ins for the default device), then MME. macOS: Core Audio, its only one.
+_PREFERRED_BY_PLATFORM = {"win": PREFERRED_HOST_APIS, "darwin": ("Core Audio",)}
+
+
+class NeedsChoice(AudioUnavailable):
+    """There is no output to play to without asking: nothing set in the config or chosen in the
+    editor and no USB PnP card, or the chosen device is missing (``missing``). The editor opens
+    its device list; ``mts send`` prints it. Never the system default instead (DECISIONS.md)."""
+
+    def __init__(self, message: str, missing: "SavedDevice | None" = None) -> None:
+        super().__init__(message)
+        self.missing = missing
 
 
 @dataclass(frozen=True)
 class OutputChoice:
     device: Device
     host_api: str
-    why: str  # "config" or "USB card"
+    why: str  # "config", "saved" or "USB card"
 
     def name(self) -> str:
         return f"{clean_name(self.device.name)} ({self.host_api}, #{self.device.index})"
@@ -285,26 +312,110 @@ def name_matches(name: str, wanted: str) -> bool:
     )
 
 
-def choose_output(
-    snapshot: DeviceSnapshot, wanted: int | str | None, host_api: str | None = None
-) -> OutputChoice:
-    """Pick the output device: ``wanted`` (config ``device_out``: an index or a name substring),
-    else the first device named like the USB card. Never the system default: without the card the
-    page would play through the computer's speakers, so :class:`CardNotFound` is raised instead.
+def current_platform() -> str:
+    """``sys.platform``, looked up when needed (the tests replace this to act as Windows)."""
+    return sys.platform
 
-    "First" is PortAudio's order, which on Windows lists MME first: MME accepts any sample rate
-    and mixes like any other app, which is all a send-only modem needs (DECISIONS.md).
-    """
+
+def _preferred_names(platform: str) -> tuple[str, ...]:
+    for prefix, names in _PREFERRED_BY_PLATFORM.items():
+        if platform.startswith(prefix):
+            return names
+    return ()
+
+
+def _api_rank(api_name: str, platform: str) -> int:
+    names = _preferred_names(platform)
+    for rank, wanted in enumerate(names):
+        if wanted.lower() in api_name.lower():
+            return rank
+    return len(names)
+
+
+def preferred_host_api(snapshot: DeviceSnapshot, platform: str | None = None) -> HostApi | None:
+    """The host API the picker shows by default (None: show every host API)."""
+    platform = platform or current_platform()
+    with_outputs = {d.host_api for d in snapshot.devices if d.max_output_channels > 0}
+    for wanted in _preferred_names(platform):
+        for api in snapshot.host_apis:
+            if wanted.lower() in api.name.lower() and api.index in with_outputs:
+                return api
+    return None
+
+
+def ordered_outputs(
+    snapshot: DeviceSnapshot, platform: str | None = None, host_api: str | None = None
+) -> list[Device]:
+    """Every output device, the preferred host API's first, then PortAudio's order. ``host_api``
+    (config) keeps only the host APIs whose name contains it."""
+    platform = platform or current_platform()
     api_names = {h.index: h.name for h in snapshot.host_apis}
     outputs = [d for d in snapshot.devices if d.max_output_channels > 0]
     if host_api:
         outputs = [d for d in outputs if host_api.lower() in api_names.get(d.host_api, "").lower()]
-        if not outputs:
-            raise AudioUnavailable(f"No output devices under the host API {host_api!r}.")
-    if not outputs and wanted is None:
-        raise CardNotFound(CARD_NOT_FOUND)
-    if not outputs:
-        raise AudioUnavailable("No audio output devices found. Is the USB sound card plugged in?")
+    return sorted(outputs, key=lambda d: _api_rank(api_names.get(d.host_api, ""), platform))
+
+
+def list_outputs(
+    snapshot: DeviceSnapshot,
+    platform: str | None = None,
+    show_all: bool = False,
+    host_api: str | None = None,
+) -> tuple[list[Device], int]:
+    """The output devices for the picker, and how many more "Show all" would add.
+
+    By default only the preferred host API's (WASAPI on Windows, Core Audio on macOS), so one
+    card is not listed once per host API."""
+    platform = platform or current_platform()
+    outputs = ordered_outputs(snapshot, platform, host_api)
+    preferred = preferred_host_api(snapshot, platform)
+    if preferred is None:
+        return outputs, 0
+    shown = [d for d in outputs if d.host_api == preferred.index]
+    if not shown:
+        return outputs, 0
+    if show_all:
+        return outputs, 0
+    return shown, len(outputs) - len(shown)
+
+
+def find_saved(
+    snapshot: DeviceSnapshot, saved: "SavedDevice", platform: str | None = None,
+    host_api: str | None = None,
+) -> Device | None:
+    """The output device with the saved name, under the saved host API."""
+    platform = platform or current_platform()
+    api_names = {h.index: h.name for h in snapshot.host_apis}
+    for d in ordered_outputs(snapshot, platform, host_api):
+        if clean_name(d.name) == saved.name and api_names.get(d.host_api) == saved.host_api:
+            return d
+    return None
+
+
+def choose_output(
+    snapshot: DeviceSnapshot,
+    wanted: int | str | None,
+    host_api: str | None = None,
+    saved: "SavedDevice | None" = None,
+    platform: str | None = None,
+) -> OutputChoice:
+    """Pick the output device, in this order (DECISIONS.md 2026-12-14):
+
+    1. ``wanted``: ``device_out`` in the config, or ``mts send --device`` (an index, or part of
+       a name);
+    2. ``saved``: the device chosen in the editor (settings.py), by name and host API. If it is
+       missing (unplugged), :class:`NeedsChoice` says so, rather than playing somewhere else;
+    3. the first output named like the USB card ("USB PnP Sound Device");
+    4. otherwise :class:`NeedsChoice`: the user is asked. Never the system default, which would
+       play the modem tone through the computer's speakers.
+
+    Names are searched in the preferred host API first (WASAPI on Windows), then the others.
+    """
+    platform = platform or current_platform()
+    api_names = {h.index: h.name for h in snapshot.host_apis}
+    outputs = ordered_outputs(snapshot, platform, host_api)
+    if host_api and not outputs:
+        raise AudioUnavailable(f"No output devices under the host API {host_api!r}.")
 
     def choice(d: Device, why: str) -> OutputChoice:
         return OutputChoice(d, api_names.get(d.host_api, "?"), why)
@@ -320,10 +431,19 @@ def choose_output(
         for d in outputs:
             if name_matches(d.name, wanted):
                 return choice(d, "config")
+        if not outputs:
+            raise AudioUnavailable(NO_OUTPUTS)
         raise AudioUnavailable(
             f"No output device matches device_out = {wanted!r}. Run 'mts devices' to see the list."
+        )
+    if saved is not None:
+        found = find_saved(snapshot, saved, platform, host_api)
+        if found is not None:
+            return choice(found, "saved")
+        raise NeedsChoice(
+            f"{saved.name} not found: plug it in, or choose another output.", missing=saved
         )
     for d in outputs:
         if name_matches(d.name, USB_CARD_NAME):
             return choice(d, "USB card")
-    raise CardNotFound(CARD_NOT_FOUND)
+    raise NeedsChoice(NO_CHOICE if outputs else NO_OUTPUTS)
