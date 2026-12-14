@@ -154,20 +154,27 @@ class Cdp:
             await self.mouse("mouseMoved", x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps)
         await self.mouse("mouseReleased", x1, y1)
 
-    async def key(self, key: str, modifiers: int = 0, phases: tuple[str, ...] = ("keyDown", "keyUp")) -> None:
+    async def key(self, key: str, modifiers: int = 0, phases: tuple[str, ...] = ("keyDown", "keyUp"),
+                  code: str | None = None, text: str | None = None) -> None:
         """Press and release one key, as a real keyboard would: with its key code, so that the
         browser's own actions (Space ticks a focused checkbox, Enter clicks a button) happen.
-        ``phases=("keyDown",)`` holds a key (such as "Shift") down until a later ("keyUp",)."""
+        ``phases=("keyDown",)`` holds a key (such as "Shift") down until a later ("keyUp",).
+        ``code`` gives the key's place on the keyboard when ``key`` is the character it makes
+        (Option+T on a Mac: key "†", code "KeyT"); ``text`` what it types ("" for none)."""
         named = {"Enter": (13, "Enter", "\r"), "Backspace": (8, "Backspace", ""),
                  " ": (32, "Space", " "), "Escape": (27, "Escape", ""), "Tab": (9, "Tab", ""),
                  "Shift": (16, "ShiftLeft", ""), "Home": (36, "Home", ""), "End": (35, "End", "")}
         if key in named:
-            vk, code, text = named[key]
+            vk, code_, text_ = named[key]
         elif len(key) == 1 and key.isascii() and key.isalnum():
             vk = ord(key.upper())
-            code, text = (f"Digit{key}" if key.isdigit() else f"Key{key.upper()}"), key
+            code_, text_ = (f"Digit{key}" if key.isdigit() else f"Key{key.upper()}"), key
         else:
-            vk, code, text = 0, "", key if len(key) == 1 else ""
+            vk, code_, text_ = 0, "", key if len(key) == 1 else ""
+        text = text_ if text is None else text
+        if code is not None:
+            vk = ord(code[3:]) if code.startswith("Key") else vk
+        code = code if code is not None else code_
         if modifiers & (CTRL | META):
             text = ""  # a shortcut types nothing
         for kind in phases:

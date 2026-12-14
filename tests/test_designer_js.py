@@ -334,3 +334,30 @@ def test_paste_without_word_wrap_double_width_and_tabs(tmp_path: Path) -> None:
         (3, 35, "a"), (3, 37, "b"), (3, 39, "c"), (4, 35, "d")]
     assert rows_of(wide) == {3: "abcdef", 4: "g"}
     assert rows_of(tabs) == {3: "a   b ", 4: "c"}  # stops at 4 from the caret, then the row's end
+
+
+# --- shortcuts.js: Alt+letter (⌥+letter on a Mac) ------------------------------------------------
+
+
+def test_tool_shortcuts_match_the_key_code_with_alt_only(tmp_path: Path) -> None:
+    def ev(code: str, **mods) -> dict:
+        return {"code": code, "altKey": True, "ctrlKey": False, "metaKey": False, "shiftKey": False,
+                **mods}
+
+    events = [ev("KeyT"), ev("KeyB"), ev("KeyH"), ev("KeyX"), ev("KeyP"),
+              ev("KeyC"), ev("KeyE"), ev("KeyI"),  # ç and the é/ê dead keys on a Mac: not tools
+              ev("KeyT", altKey=False), ev("KeyT", ctrlKey=True),  # Ctrl+Alt is AltGr on Windows
+              ev("KeyT", metaKey=True), ev("KeyT", shiftKey=True), ev("Digit1")]
+    calls = [{"module": "shortcuts.js", "fn": "toolForKey", "args": [e]} for e in events]
+    calls += [{"module": "shortcuts.js", "fn": "shortcutLabel", "args": [t, mac]}
+              for t in ("text", "charbrush") for mac in (False, True)]
+    calls += [{"module": "shortcuts.js", "fn": "isMacPlatform", "args": [p]}
+              for p in ("MacIntel", "macOS", "Win32", "Windows", "Linux x86_64", None)]
+    calls += [{"module": "shortcuts.js", "fn": "toolTitle", "args": ["Eraser", "eraser", "click", m]}
+              for m in (False, True)]
+    got = run_js(tmp_path, [], [], calls=calls)["calls"]
+    assert got[:13] == ["text", "brush", "charbrush", "eraser", "eyedropper",
+                        None, None, None, None, None, None, None, None]
+    assert got[13:17] == ["Alt+T", "⌥T", "Alt+H", "⌥H"]
+    assert got[17:23] == [True, True, False, False, False, False]
+    assert got[23:] == ["Eraser (Alt+X): click", "Eraser (⌥X): click"]

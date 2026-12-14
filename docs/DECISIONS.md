@@ -731,3 +731,28 @@ Newest at the bottom. Format: date, decision, options considered, reasoning.
 - **Why:** off is for text whose layout matters (a pasted table or a line of characters), so it
   places exactly what was pasted. It is a preference of the person at that browser, like the
   zoom, and the editor needs it before the server has answered, so `localStorage` is enough.
+
+## 2026-12-14: Tool shortcuts: Alt+T, B, H, X, P (⌥ on a Mac), not C, E and I
+- **Decision:** Alt+letter (⌥+letter on a Mac) selects a tool: **T** Text, **B** Mosaic brush,
+  **H** Character brush, **X** Eraser, **P** Eyedropper (`js/shortcuts.js`). Keys are matched by
+  `event.code`, only with Alt/Option alone (not with Ctrl, which is AltGr on Windows, nor with
+  Shift or ⌘), and `preventDefault()` is called. They work wherever the focus is, except in the
+  page-name box and while a dialog is open, then hand the keyboard back to the page. Tool tooltips
+  start with the shortcut ("Text (Alt+T): …", "Text (⌥T): …" on a Mac). There is no help overlay to
+  update.
+- **Options considered:** the letters asked for, C for the Character brush, E for the Eraser and I
+  for the Eyedropper; a different modifier on the Mac (⌃).
+- **Why not C, E and I:** on a Mac, ⌥C types **ç**, and ⌥E and ⌥I are the dead keys for **é** and
+  **ê** (and the other acute and circumflex letters). The Text tool accepts Option+key for exactly
+  this, and French text needs them. As shortcuts they would make those letters impossible to type
+  on the Mac. H ("cHaracter"), X (delete) and P (picker) make ˙, ≈ and π with ⌥, which the Minitel
+  cannot show anyway. T and B (†, ∫) are kept as asked.
+- **Checked in the browsers:** `tools/shortcut_check.py` presses each Alt+letter with the
+  operating system's own key events in a visible browser window, and watches the screen for a
+  menu. In **Edge on Windows** (2026-12-14), without `preventDefault()` the browser acts on Alt+D
+  (address bar), Alt+E and Alt+F (its menu); with it, on no letter. In the editor, each of the
+  five shortcuts selected its tool, typed nothing and kept the focus. So no letter had to change
+  because of the browser. Chrome is not installed on Tim's PC, so **Chrome on Windows** was not
+  checked with real keys here; it shares Edge's keyboard handling (both are Chromium). On macOS,
+  the CI's browser tests send the Option characters (†, ∫, ˙, ≈, π) with their key codes in Chrome;
+  **Safari** and real Mac keyboards are a hardware check (HARDWARE.md).

@@ -19,6 +19,7 @@ import { Page, delimiterZone, isDelimiter, makeCell, sameCell, sameZone, zoneOf 
 import { blinkHidden, onBlink } from "./blink.js";
 import { chooseAxis, linePoints, lockToAxis } from "./lines.js";
 import { canShow, layoutPaste, pasteNotice } from "./paste.js";
+import { isMacPlatform, toolForKey, toolTitle } from "./shortcuts.js";
 
 const $ = (id) => document.getElementById(id);
 const UNDO_LIMIT = 200;
@@ -90,6 +91,7 @@ async function start() {
   document.title = `Minitel Studio ${spec.version}`;
   state.wrapWords = readSetting(WRAP_WORDS_KEY) !== "0";
   $("wrap-words").checked = state.wrapWords;
+  labelTools();
   buildSwatches();
   buildGlyphPalettes();
   updatePanel(); // paints the swatches and every palette tile, now that they all exist
@@ -441,6 +443,16 @@ function drawBrushTile() {
 }
 
 // --- tools ----------------------------------------------------------------------------------
+
+// Each tool button's tooltip starts with its shortcut: "Text (Alt+T): …", or "Text (⌥T): …" on a Mac.
+function labelTools() {
+  const mac = isMacPlatform(navigator.userAgentData?.platform || navigator.platform);
+  for (const button of document.querySelectorAll("[data-tool]")) {
+    const name = button.querySelector("span").textContent;
+    const description = button.title.slice(button.title.indexOf(":") + 1).trim();
+    button.title = toolTitle(name, button.dataset.tool, description, mac);
+  }
+}
 
 function setTool(tool) {
   state.tool = tool;
@@ -894,6 +906,17 @@ function keyForPage(target) {
 
 function keyDown(event) {
   const target = event.target;
+  // Alt+letter (⌥+letter on a Mac) chooses a tool, whatever has focus, except the page name
+  // (and an open dialog). It never types, never changes the Character brush, and the browser
+  // must not act on it either (Alt+E and Alt+F open Edge's and Chrome's menu).
+  const shortcut = toolForKey(event);
+  if (shortcut) {
+    if (target === $("page-name") || !$("modal").hidden) return;
+    event.preventDefault();
+    if (state.tool !== shortcut) setTool(shortcut);
+    if (target !== $("canvas-wrap")) focusPage();
+    return;
+  }
   const typing = !keyForPage(target);
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key;

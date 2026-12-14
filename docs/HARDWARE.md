@@ -136,6 +136,15 @@ Pictures in [`docs/hardware/2026-12-08/`](hardware/2026-12-08/):
 - [ ] If another USB card is available: choose it in the list and send the test card (with its
       output at 100%).
 
+### Round 3 checks (tool shortcuts)
+- [ ] **Mac, Safari and Chrome:** ⌥T, ⌥B, ⌥H, ⌥X and ⌥P select Text, Mosaic brush, Character
+      brush, Eraser and Eyedropper, and type nothing (with the Text tool's caret placed, nothing
+      appears on the page). Hovering a tool shows "(⌥T)" and so on.
+- [ ] **Mac:** in the Text tool, ⌥C still types ç, and ⌥E then e still types é (why C and E are
+      not shortcuts, DECISIONS.md 2026-12-14).
+- [ ] **Windows, Chrome:** the same five with Alt; Chrome's menu must not open (Edge checked with
+      `tools/shortcut_check.py`; Chrome is not installed on Tim's PC).
+
 ### Round 2 checks (Test card 2)
 Click **Test card 2** in the editor (next to Send test card), or run `mts demo --card 2`, and
 photograph the Minitel. Each line says what it expects. The emulator's version is

@@ -455,6 +455,86 @@ async def check_text_tool(url: str) -> None:
         assert not page.exceptions, page.exceptions
 
 
+# --- Round 3, part 3: tool shortcuts ------------------------------------------------------------
+
+MAC = sys.platform == "darwin"
+# The final letters (shortcuts.js, DECISIONS.md 2026-12-14), and what Option+letter types on a Mac.
+SHORTCUTS = {"text": "T", "brush": "B", "charbrush": "H", "eraser": "X", "eyedropper": "P"}
+OPTION_CHARS = {"T": "†", "B": "∫", "H": "˙", "X": "≈", "P": "π"}
+TOOL = "minitelStudio.tool()"
+
+
+async def alt_key(page: cdp.Cdp, letter: str) -> None:
+    """Alt+letter as Windows sends it (no text), or Option+letter as a Mac does (its character)."""
+    if MAC:
+        await page.key(OPTION_CHARS[letter], modifiers=cdp.ALT, code=f"Key{letter}")
+    else:
+        await page.key(letter.lower(), modifiers=cdp.ALT, code=f"Key{letter}", text="")
+
+
+async def check_shortcuts(url: str) -> None:
+    async with cdp.browser(BROWSER, url) as page:
+        await ready(page)
+        # The tooltips name the shortcut, the platform's way.
+        titles = await page.js("Object.fromEntries([...document.querySelectorAll('[data-tool]')]"
+                               ".map((b) => [b.dataset.tool, b.title]))")
+        names = {"text": "Text", "brush": "Mosaic brush", "charbrush": "Character brush",
+                 "eraser": "Eraser", "eyedropper": "Eyedropper"}
+        for tool, letter in SHORTCUTS.items():
+            label = f"⌥{letter}" if MAC else f"Alt+{letter}"
+            assert titles[tool].startswith(f"{names[tool]} ({label}): "), titles[tool]
+        assert titles["text"] == f"Text ({'⌥T' if MAC else 'Alt+T'}): click to place the caret, then type"
+
+        # Each shortcut selects its tool, from the Text tool with its caret placed: nothing is typed.
+        await click_cell(page, 5, 2)
+        await page.key("A")
+        before = await page.js("minitelStudio.page()")
+        for tool, letter in [*SHORTCUTS.items(), ("text", "T")]:
+            await alt_key(page, letter)
+            assert await page.js(TOOL) == tool, (letter, tool)
+            assert await page.js("document.querySelector('[data-tool].active').dataset.tool") == tool
+        assert await page.js("minitelStudio.page()") == before, "a shortcut typed something"
+        await page.key("B")  # the caret is where it was
+        assert (await page.js(ROW_TEXT % 5))[1:3] == "AB"
+
+        # The Character brush keeps its character: a shortcut is not a key that chooses it.
+        await alt_key(page, "H")
+        brush = await page.js("minitelStudio.brush()")
+        for letter in "HXPB":
+            await alt_key(page, "H")
+            await alt_key(page, letter)
+        await alt_key(page, "H")
+        assert await page.js("minitelStudio.brush()") == brush
+        await page.key("Q")  # a plain key still chooses it
+        assert await page.js("minitelStudio.brush()") == {"ch": "Q", "mode": "t"}
+
+        # From another control, the shortcut works and the page gets the keyboard back.
+        await page.js("document.getElementById('zoom').focus()")
+        await alt_key(page, "B")
+        assert await page.js(TOOL) == "brush"
+        assert await page.js("document.activeElement.id") == "canvas-wrap"
+        # ...but not in the page name, which keeps Alt+letter for itself.
+        await page.click("#page-name")
+        name = await page.js("document.getElementById('page-name').value")
+        await alt_key(page, "X")
+        assert await page.js(TOOL) == "brush"
+        assert await page.js("document.getElementById('page-name').value") == name
+        assert await page.js("document.activeElement.id") == "page-name"
+
+        # Alt+click still erases with the Mosaic brush, and picks a character with the Eyedropper.
+        await page.js("document.getElementById('canvas-wrap').focus()")
+        await click_at(page, await pixel_xy(page, 30, 40))
+        assert (30, 40) in page_pixels((await page.js("minitelStudio.page()"))["layers"])
+        await click_at(page, await pixel_xy(page, 30, 40), modifiers=cdp.ALT)
+        assert (30, 40) not in page_pixels((await page.js("minitelStudio.page()"))["layers"])
+        await alt_key(page, "P")
+        assert await page.js(TOOL) == "eyedropper"
+        await click_at(page, await cell_xy(page, 5, 3), modifiers=cdp.ALT)  # the "B" typed above
+        assert await page.js("minitelStudio.brush()") == {"ch": "B", "mode": "t"}
+        assert await page.js(TOOL) == "charbrush"
+        assert not page.exceptions, page.exceptions
+
+
 def page_pixels(layers: dict) -> set[tuple[int, int]]:
     """The mosaic pixels (80 x 72) that are on, from the page's layers."""
     on = set()
@@ -654,3 +734,7 @@ def test_character_brush_and_shift_lines(tmp_path: Path) -> None:
 
 def test_home_end_and_wrap_whole_words(tmp_path: Path) -> None:
     run_in_designer(tmp_path, check_text_tool)
+
+
+def test_alt_letter_selects_a_tool(tmp_path: Path) -> None:
+    run_in_designer(tmp_path, check_shortcuts)
