@@ -9,8 +9,9 @@ undoes and redoes, sends the page to the Virtual Minitel and waits for it to arr
 "Send to Minitel" dialog and its countdown, with the server's /api/minitel/* routes stood in for
 (``cdp.MINITEL_STUB``), so no sound is played and no sound card is needed. Last, on a new page:
 a Character-brush frame and diagonal drawn with Shift+click, a Mosaic-brush Shift line, and a
-paragraph pasted with the Text tool. It reports any JavaScript error or console message. A
-development tool; not used by the app.
+paragraph pasted with the Text tool; the device picker, opened by Send with no sound card chosen;
+and a tracing image (a photo of the test card) at 50% in Multiply over a half-white page. It
+reports any JavaScript error or console message. A development tool; not used by the app.
 """
 
 import argparse
@@ -97,6 +98,60 @@ async def paste_and_brush(page: cdp.Cdp, out: Path) -> None:
     await page.screenshot(out / "designer_paste_brush.png")
 
 
+TRACE_PHOTO = ROOT / "docs" / "hardware" / "2026-12-08" / "testcard_minitel.jpg"
+
+
+async def device_picker(page: cdp.Cdp, out: Path) -> None:
+    """Send with no sound card chosen: the editor opens the list of outputs instead of sending."""
+    await page.js("""Object.assign(stub, {device: null, missing: null, hidden: 6, devices: [
+      {index: 1, name: 'Speakers (Realtek(R) Audio)', hostApi: 'Windows WASAPI', systemDefault: true},
+      {index: 5, name: 'Speakers (2- USB Audio Device)', hostApi: 'Windows WASAPI', systemDefault: false},
+      {index: 7, name: 'Headphones (Behringer UCA202)', hostApi: 'Windows WASAPI', systemDefault: false},
+    ]})""")
+    await page.js("document.getElementById('toast').hidden = true")
+    await page.js("document.getElementById('btn-minitel').click()")
+    await page.wait_for("document.querySelectorAll('#dev-list input').length === 3")
+    await asyncio.sleep(0.3)
+    await page.screenshot(out / "designer_device_picker.png")
+    await page.js("document.getElementById('modal-cancel').click()")
+    await page.wait_for("document.getElementById('modal').hidden")
+
+
+async def trace_image(page: cdp.Cdp, out: Path) -> None:
+    """A new page, white in the top half, with the test-card photo over it at 50% in Multiply."""
+    await page.js("document.getElementById('btn-new').click()")
+    await page.wait_for("document.getElementById('page-name').value === 'untitled'")
+    await page.js("document.querySelector('[data-tool=text]').click()")
+    await swatch(page, "fg", 0)
+    await swatch(page, "bg", 7)
+    await click_cell(page, 1, 1)
+    await page.key("v", modifiers=cdp.CTRL)
+    lines = [" Traced in black on white" + " " * 15] + [" " * 40] * 11
+    await page.js("""((text) => {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', text);
+      document.getElementById('paste-sink').dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    })(%s)""" % json.dumps("\n".join(lines)))
+    await swatch(page, "fg", 7)
+    await swatch(page, "bg", 0)
+    await page.js("document.getElementById('trace-panel').open = true")
+    doc = await page.send("DOM.getDocument")
+    node = await page.send("DOM.querySelector", nodeId=doc["root"]["nodeId"], selector="#trace-input")
+    await page.send("DOM.setFileInputFiles", files=[str(TRACE_PHOTO)], nodeId=node["nodeId"])
+    await page.wait_for("!document.getElementById('trace').hidden")
+    await page.js("(() => { const s = document.getElementById('trace-blend'); s.value = 'multiply';"
+                  " s.dispatchEvent(new Event('change')); })()")
+    await page.mouse("mouseMoved", 5, 5, buttons=0)
+    await asyncio.sleep(0.8)
+    await page.js("document.getElementById('toast').hidden = true")
+    await page.js("document.getElementById('st-warnings').click()")
+    print("warnings:", await page.js("document.getElementById('warnings').innerText"))
+    await page.js("document.getElementById('st-warnings').click()")
+    print("trace:", await page.js("JSON.stringify(window.minitelStudio.trace())"))
+    await page.screenshot(out / "designer_trace.png")
+
+
 async def swatch(page: cdp.Cdp, which: str, code: int) -> None:
     await page.js(f"document.querySelector('#{which}-swatches [data-code=\"{code}\"]').click()")
 
@@ -173,7 +228,9 @@ async def run(browser: str, url: str, out: Path) -> int:
         await page.wait_for("calls.at(-1) === 'hangup'")
         print("Requests to the Minitel routes:", await page.js("calls"))
         await page.js("document.getElementById('vm-close').click()")
+        await device_picker(page, out)
         await paste_and_brush(page, out)
+        await trace_image(page, out)
         await asyncio.sleep(0.2)
         if page.messages:
             print("Browser messages:")
